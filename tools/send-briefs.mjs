@@ -19,6 +19,10 @@ import { briefState, buildBrief, localParts, POOLS } from "../js/briefs.js";
 
 // If a scheduled run is skipped or late, still send up to this many hours after the chosen time.
 const CATCH_UP_HOURS = 6;
+// The hourly job starts at :50 (see the workflow). Looking 15 minutes ahead makes that run count as the
+// next hour's: a player who picked 8 AM gets theirs from the ~7:50 run, usually 0–10 minutes before 8,
+// since GitHub often starts scheduled jobs a few minutes late.
+const LOOKAHEAD_MS = 15 * 60e3;
 
 if (process.argv.includes("--preview")) {
   preview();
@@ -85,7 +89,7 @@ async function send() {
   for (const [pid, devices] of Object.entries(push || {})) {
     if (!players[pid]) continue;
     for (const [dev, s] of Object.entries(devices || {})) {
-      const { date, hour } = localParts(now, s.tz);
+      const { date, hour } = localParts(now + LOOKAHEAD_MS, s.tz);
       const due = force
         ? !only || only === pid
         : s.last !== date && hour >= s.hour && hour < s.hour + CATCH_UP_HOURS;
