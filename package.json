@@ -1,0 +1,10 @@
+{
+  "name": "tag-ops",
+  "private": true,
+  "type": "module",
+  "description": "Only used by the daily-brief GitHub Action (tools/send-briefs.mjs). The website itself needs no install.",
+  "dependencies": {
+    "firebase-admin": "12.7.0",
+    "web-push": "3.6.7"
+  }
+}

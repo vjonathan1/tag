@@ -10,7 +10,9 @@ Each player's phone posts its location to the game about **every 12 hours**. The
 
 Ages show in short form: `now`, `23m`, `4h`, `2d`.
 
-Browsers can't track location in the background, so the phone's own automation tool does the posting:
+**Manual check-ins:** once sharing is on, anyone can tap **Check in** on the Field map (or **Check in now** under footer → **Location**) to post their current location right away. That needs no phone automation; it uses the browser's location permission.
+
+**Automatic check-ins:** browsers can't track location in the background, so the phone's own automation tool does the scheduled posting:
 
 | Platform | Tool | Trigger |
 |---|---|---|
@@ -21,7 +23,7 @@ Both send the same single web request, so the game doesn't care which one a play
 
 ## Ground rules (privacy)
 
-- **Opt-in only.** Each player turns it on themselves in the app (footer → **Location sharing**) and builds the automation on their own phone. Nobody can turn it on for someone else, admins included.
+- **Opt-in only.** Each player turns it on themselves in the app (footer → **Location**) and builds the automation on their own phone. Nobody can turn it on for someone else, admins included.
 - **Only the latest point is stored.** Each check-in overwrites the previous one, so there's no location history.
 - **Only the 7 signed-in players can see it.** The secret key that sends check-ins is never shown to anyone except its owner.
 - **Outside services see approximate areas.** To draw the map and show "City, ST" under each name, each viewer's browser asks OpenStreetMap's servers for map images and place names. Place-name lookups send coordinates rounded to about 1 km, and results are cached on the device. No names or player info are sent.
@@ -43,9 +45,9 @@ The database rules accept the write only if `k` matches that player's key. `{".s
 
 **Before you start**
 1. Publish the latest `database.rules.json` in Firebase (Realtime Database → Rules → paste → **Publish**). Check-ins are rejected without it.
-2. Upload the updated site files to GitHub and confirm the app footer shows **v6**.
-3. On the iPad, open the site, sign in, and tap **Location sharing** in the footer, then **Turn on sharing**.
-4. Tap **Test from this device** and allow location. If you appear on the Field map, the server side works. Keep this screen open; you'll copy two things from it.
+2. Upload the updated site files to GitHub and confirm the app footer shows the latest version (**v13** or later).
+3. On the iPad, open the site, sign in, and tap **Location** in the footer, then **Turn on sharing**.
+4. Tap **Check in now** and allow location. If you appear on the Field map, the server side works. Keep this screen open; you'll copy two things from it.
 
 ### Part A: the Shortcut
 
@@ -123,7 +125,7 @@ Android can run on a true repeating timer, which makes it simpler than iOS. We'l
 | Symptom | Likely cause |
 |---|---|
 | "Couldn't check your sharing status" in the app | Latest `database.rules.json` not published |
-| Test from this device works, Shortcut doesn't | Key or URL copied wrong, or Method isn't PUT, or Request Body isn't File |
+| Check in now works, Shortcut doesn't | Key or URL copied wrong, or Method isn't PUT, or Request Body isn't File |
 | Marker ring / time amber | No check-in for 12–24 hours. One scheduled run was likely skipped (Low Power Mode, device off, no signal) |
 | Marker ring / time grey | No check-in for over 24 hours. Check that the automations still exist and are set to Run Immediately |
 | Map area blank, list works | Map tiles or Leaflet couldn't load (offline or blocked network) |

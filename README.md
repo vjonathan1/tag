@@ -88,7 +88,7 @@ Admins see a **Command console** panel at the bottom of the main screen. It's co
 
 - Only the 7 rostered logins can read or write game data. Everyone else is denied by the database rules.
 - Tag history entries and the game start can't be **edited** by the rules. But any rostered player who uses developer tools could still delete entries or forge a "confirmed" tag. The app itself enforces the game rules, such as only IT can tag and voters can't be the tagger or target. This is a trust-among-friends design. Making those rules tamper-proof would need server code (Firebase Cloud Functions, which requires the paid Blaze plan).
-- **Notifications:** players get prompts and audit requests in the app whenever it's open, plus a browser notification if they tapped **Enable alerts** and the tab is open in the background. Real push notifications to a closed browser or phone would need a service worker and Firebase Cloud Messaging (not included).
+- **Notifications:** players get tag prompts and audit requests in the app whenever it's open, plus a notification if they allowed notifications and the app is open in the background. The **daily brief** (below) is the only notification that reaches a closed app.
 - Times use the Firebase server clock, so a device with the wrong time won't skew the timers.
 
 ## Install it like an app (PWA)
@@ -106,7 +106,30 @@ Notes:
 
 ## Location check-ins (opt-in)
 
-The **Field map** on the main screen shows each sharing player's latest check-in, sent about every 12 hours. Markers are teal, or red for the current tagger. The ring around each marker and the "last updated" time are teal when on schedule, amber when overdue (12–24h), and grey when stale (over 24h). Players turn it on themselves (footer → **Location**). Their phone posts the location using an Apple Shortcut or an Android automation app. Only the latest point is kept. Full setup and privacy notes: [LOCATION-SHARING.md](LOCATION-SHARING.md).
+The **Field map** on the main screen shows each sharing player's latest check-in, sent about every 12 hours. Markers are teal, or red for the current tagger. The ring around each marker and the "last updated" time are teal when on schedule, amber when overdue (12–24h), and grey when stale (over 24h). Players turn it on themselves (footer → **Location**). After that they can tap **Check in** on the Field map anytime to post their current location, and optionally set up an Apple Shortcut or Android automation to check in automatically. Only the latest point is kept. Full setup and privacy notes: [LOCATION-SHARING.md](LOCATION-SHARING.md).
+
+## Daily brief notifications (opt-in)
+
+Each player can sign up, per device, for one notification a day at an hour they choose (footer → **Alerts**). It says who's IT and how long it's been, with a rotating prompt: a "go tag someone" nudge for the tagger, a "stay on the lookout" warning for everyone else. The prompts live in `js/briefs.js`. Each player works through the whole list in their own random order before any prompt repeats. To preview a week of them: `node tools/send-briefs.mjs --preview`.
+
+**How it's sent:** GitHub Pages can't run code on a schedule, so a free **GitHub Action** (`.github/workflows/daily-brief.yml`) runs every hour, reads the game with a Firebase service account, and sends a standard Web Push to each device whose chosen hour has come. Nothing to pay for and no server to run.
+
+**Limits:**
+- **iPhone/iPad:** works only in the installed app (Safari → Share → Add to Home Screen), iOS 16.4 or later. Turn it on from inside the installed app.
+- GitHub starts hourly jobs a little late (usually under 30 minutes). A skipped run is made up by the next one, up to 6 hours late.
+- **GitHub pauses scheduled workflows in a public repo after 60 days without a commit.** It emails you first. Click **Enable workflow** on the Actions tab, or upload any change, to keep it running.
+
+### One-time setup (about 15 minutes)
+1. **Make the signing keys.** In a terminal in this folder, run `node tools/make-vapid-keys.mjs`. It prints a PUBLIC and a PRIVATE key.
+   - Paste the PUBLIC key into `js/config.js` as `VAPID_PUBLIC_KEY`.
+   - Keep the PRIVATE key for step 3. Don't save it in any file you upload.
+2. **Get a Firebase service account.** Firebase console → gear → **Project settings → Service accounts → Generate new private key**. A JSON file downloads. ⚠️ It gives full admin access to your Firebase project: never upload it to the repo. Delete it from your computer after step 3.
+3. **Add two GitHub secrets.** Repo → **Settings → Secrets and variables → Actions → New repository secret**:
+   - `FIREBASE_SERVICE_ACCOUNT`: open the JSON file in a text editor and paste its **entire** contents.
+   - `VAPID_PRIVATE_KEY`: the private key from step 1.
+4. **Add the workflow file.** Drag-and-drop upload can skip folders starting with a dot, so create it by hand: repo → **Add file → Create new file**, name it `.github/workflows/daily-brief.yml` (typing the slashes makes the folders), paste the contents of that file from this folder, and **Commit changes**.
+5. **Upload** `package.json`, `js/config.js` (with the public key), and the other updated files. **Publish** the latest `database.rules.json` in Firebase.
+6. **Test it.** Turn on the daily brief in the app (iPhone: from the installed app). Then repo → **Actions → Daily brief → Run workflow**, tick **force**, type your player id (e.g. `jonny`), and run it. A notification should arrive within a minute. The run's log shows only counts ("1 sent…"), never names, because Actions logs in a public repo are public.
 
 ## Game rules in the app
 
@@ -149,6 +172,11 @@ js/backend-demo.js     offline demo adapter (?demo)
 js/setup.js            setup logic
 database.rules.json    paste into Firebase → Realtime Database → Rules
 LOCATION-SHARING.md    iPhone/iPad Shortcut + Android check-in guide
+js/briefs.js           daily brief prompts (shared by the app and the sender)
+tools/send-briefs.mjs  sends the daily brief (run by GitHub Actions)
+tools/make-vapid-keys.mjs  one-time notification key generator
+.github/workflows/daily-brief.yml  hourly schedule for the daily brief
+package.json           packages for the daily-brief Action only
 manifest.webmanifest   app name, colors, icons for home-screen install
 sw.js                  service worker (network-first; offline fallback)
 icons/                 app icons (generated by tools/make-icons.mjs)
