@@ -20,7 +20,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
 // Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = 13;
+const APP_VERSION = 14;
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -1204,7 +1204,7 @@ function alertModalHTML() {
     <p>One notification a day on this device: who's IT, how long it's been, and a fresh prompt to keep you on your toes. A different one every day.</p>
     ${preview}
     <label class="brief-time"><span>Deliver at</span>${hourSel}</label>
-    <p class="hint">Your time zone (${esc(myTz())}). It usually arrives within half an hour of the time you pick.</p>
+    <p class="hint">Your time zone (${esc(myTz())}). It usually arrives within about 10 minutes of the time you pick, often a little before.</p>
     ${blocker}${msg}
     <div class="actions">
       ${on
