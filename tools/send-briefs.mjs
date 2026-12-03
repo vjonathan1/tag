@@ -23,7 +23,14 @@ const CATCH_UP_HOURS = 6;
 if (process.argv.includes("--preview")) {
   preview();
 } else {
-  await send();
+  // Safety net: never let a stuck network call hold the job open.
+  const guard = setTimeout(() => { console.error("Timed out after 3 minutes."); process.exit(1); }, 180e3);
+  try { await send(); }
+  catch (e) { console.error(`Failed: ${e.code ? e.code + ": " : ""}${e.message}`); process.exitCode = 1; }
+  // The Firebase admin SDK keeps a live database connection open, which stops Node from exiting
+  // on its own (the job would then sit "running" until GitHub's 10-minute timeout). Exit explicitly.
+  clearTimeout(guard);
+  process.exit(process.exitCode ?? 0);
 }
 
 async function send() {
@@ -35,11 +42,35 @@ async function send() {
   const { initializeApp, cert } = await import("firebase-admin/app");
   const { getDatabase } = await import("firebase-admin/database");
   const { default: webpush } = await import("web-push");
+  const { createECDH } = await import("node:crypto");
 
-  initializeApp({ credential: cert(JSON.parse(env.FIREBASE_SERVICE_ACCOUNT)), databaseURL: firebaseConfig.databaseURL });
+  // Check 1: the two halves of the notification key belong together.
+  try {
+    const ecdh = createECDH("prime256v1");
+    ecdh.setPrivateKey(Buffer.from(env.VAPID_PRIVATE_KEY.trim(), "base64url"));
+    if (ecdh.getPublicKey("base64url") !== VAPID_PUBLIC_KEY) {
+      throw new Error("VAPID_PRIVATE_KEY (GitHub secret) doesn't match VAPID_PUBLIC_KEY in js/config.js. Re-copy both from the same run of make-vapid-keys.mjs.");
+    }
+  } catch (e) { if (e.message.startsWith("VAPID")) throw e; throw new Error(`VAPID_PRIVATE_KEY looks malformed (${e.message}).`); }
+  console.log("✓ Notification keys match.");
+
+  // Check 2: the service account parses and is for this Firebase project.
+  let sa;
+  try { sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT); }
+  catch { throw new Error("FIREBASE_SERVICE_ACCOUNT isn't valid JSON. Paste the downloaded file's entire contents, including the { and }."); }
+  if (sa.project_id !== firebaseConfig.projectId) {
+    throw new Error(`FIREBASE_SERVICE_ACCOUNT is for project "${sa.project_id}", but js/config.js uses "${firebaseConfig.projectId}".`);
+  }
+  console.log("✓ Service account is for this project.");
+
+  initializeApp({ credential: cert(sa), databaseURL: firebaseConfig.databaseURL });
   const db = getDatabase();
   const read = async (path) => (await db.ref(path).get()).val();
-  const [players, game, push] = await Promise.all([read("meta/players"), read("game"), read("push")]);
+  const timeout = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error(
+    "Couldn't read the database within 30 seconds. The service account key may have been deleted or revoked: generate a new one and update the secret.")), ms));
+  const [players, game, push] = await Promise.race([Promise.all([read("meta/players"), read("game"), read("push")]), timeout(30e3)]);
+  const devCount = Object.values(push || {}).reduce((a, d) => a + Object.keys(d || {}).length, 0);
+  console.log(`✓ Database read. ${devCount} subscribed device(s) across ${Object.keys(push || {}).length} player(s).`);
 
   const state = briefState(game);
   if (!players || !state) { console.log("No game yet. Nothing to send."); return; }
@@ -59,17 +90,24 @@ async function send() {
         ? !only || only === pid
         : s.last !== date && hour >= s.hour && hour < s.hour + CATCH_UP_HOURS;
       if (!due) { n.notDue++; continue; }
+      if (!s.endpoint || !s.keys) { n.failed++; console.error("One subscription is incomplete; turn the daily brief off and on again on that device."); continue; }
 
       const brief = buildBrief({ pid, state, names, date, now });
       const payload = JSON.stringify({ ...brief, tag: "daily-brief", url: site });
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: 6 * 3600, urgency: "normal" });
+        // urgency "high": Android delivers right away instead of holding it until the phone wakes up.
+        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: 6 * 3600, urgency: "high" });
         await db.ref(`push/${pid}/${dev}/last`).set(date);
         n.sent++;
       } catch (e) {
         // 404/410: the browser dropped this subscription (app deleted, permission revoked…). Clean it up.
         if (e.statusCode === 404 || e.statusCode === 410) { await db.ref(`push/${pid}/${dev}`).remove(); n.expired++; }
-        else { n.failed++; console.error(`One send failed (HTTP ${e.statusCode ?? "?"}).`); }
+        else {
+          n.failed++;
+          // The push service's reason (e.g. "BadJwtToken") contains no personal data.
+          const host = (() => { try { return new URL(s.endpoint).host; } catch { return "?"; } })();
+          console.error(`One send failed: ${host} answered HTTP ${e.statusCode ?? "?"} ${String(e.body || e.message || "").slice(0, 200)}`);
+        }
       }
     }
   }
