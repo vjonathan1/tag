@@ -16,7 +16,8 @@ self.addEventListener("push", (e) => {
     body: d.body || "Open TAG//OPS for today's briefing.",
     icon: "icons/icon-192.png",
     badge: "icons/icon-192.png",
-    tag: d.tag || "daily-brief", // a newer brief replaces an unread older one
+    tag: d.tag || "daily-brief", // a newer brief replaces an unread older one…
+    renotify: true,              // …but still buzzes, instead of silently swapping the text
     data: { url: d.url || "./" },
   }));
 });
