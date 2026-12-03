@@ -15,11 +15,12 @@
 //  Who is IT, how long, and the leaderboard are DERIVED from start + log every time,
 //  so totals can never drift out of sync with the history.
 // ─────────────────────────────────────────────────────────────
-import { PLAYERS, RESPONSE_TIMEOUT_MIN, isConfigured } from "./config.js";
+import { PLAYERS, RESPONSE_TIMEOUT_MIN, VAPID_PUBLIC_KEY, isConfigured } from "./config.js";
+import { briefState, buildBrief, localParts } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
 // Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -36,7 +37,9 @@ const S = {
   subs: [], screen: "loading", message: "", busy: false, confirm: null,
   dismissed: new Set(), alerted: new Set(), escalating: new Set(), primed: false, modalKey: null,
   // Location sharing
-  locs: {}, locSub: false, locModal: false, locKey: undefined, locMsg: "", locBusy: false,
+  locs: {}, locSub: false, locModal: false, locKey: undefined, locMsg: "", locBusy: false, checkin: false,
+  // Daily brief (Alerts panel)
+  alertModal: false, push: undefined, pushMsg: "", pushBusy: false, pushSynced: false,
   map: null, mapEl: null, markers: {}, fitSig: null, leaflet: null,
 };
 
@@ -436,7 +439,10 @@ function renderMain() {
       <section class="card map-card">
         <div class="card-head">
           <h2>Field map${mapEnabled() ? "" : ' <span class="badge badge-audit" title="Turned off in the Command console. Players can\'t see the map; check-ins are still recorded.">Hidden from players</span>'}</h2>
-          <button class="btn btn-sm" data-act="fit-map">Fit all</button>
+          <span class="head-actions">
+            <button class="btn btn-sm" data-act="fit-map">Fit all</button>
+            ${checkinBtn()}
+          </span>
         </div>
         <div id="map-slot" class="map-slot"></div>
         <ul class="list loc-list" id="loc-list">${locListHTML(d)}</ul>
@@ -451,8 +457,7 @@ function renderMain() {
       <footer class="foot">
         <span>TAG//OPS v${APP_VERSION} · ${playerIds().length} agents · ${d.log.length} confirmed tags</span>
         <span class="foot-actions">
-          ${"Notification" in window && Notification.permission === "default"
-            ? '<button class="btn-link" data-act="alerts" title="Enable alerts">Alerts</button>' : ""}
+          <button class="btn-link" data-act="alerts" title="Alerts and daily brief">Alerts</button>
           <button class="btn-link" data-act="loc-open" title="Location sharing">Location</button>
           <button class="btn-link" data-act="change-pw" title="Change password">Password</button>
           <button class="btn-link" data-act="disconnect" title="Sign out on this device">Sign out</button>
@@ -464,6 +469,7 @@ function renderMain() {
     [...f.elements].forEach((el) => { const k = `${f.id}.${el.name}`; if (el.name && k in keepFields) el.value = keepFields[k]; }));
   document.querySelectorAll("#admin-console, #admin-console details").forEach((el, i) => { if (i < keepOpen.length) el.open = keepOpen[i] || (i === 0 && !!S.lastReset); });
   mountMap();
+  if (!S.pushSynced) { S.pushSynced = true; syncPush(); }
 }
 
 // ── Field map (Leaflet, loaded on demand) ───────────────────
@@ -636,18 +642,49 @@ async function locAction(fn) {
   finally { S.locBusy = false; renderModal(); }
 }
 
-function testPing() {
-  if (!navigator.geolocation) { S.locMsg = "✗ This browser can't read your location."; renderModal(); return; }
-  S.locMsg = "Getting this device's location…"; renderModal();
+// ── Manual check-in ("Check in" on the Field map, "Check in now" in the Location panel) ──
+// Reads this device's location and posts it exactly like the phone automation does.
+const checkinBtn = () =>
+  `<button class="btn btn-sm btn-primary" data-act="checkin" ${S.checkin ? "disabled" : ""}>${S.checkin ? "Locating…" : "Check in"}</button>`;
+function setCheckin(on) {
+  S.checkin = on;
+  document.querySelectorAll('.map-card [data-act="checkin"]').forEach((b) => { b.outerHTML = checkinBtn(); });
+}
+
+async function checkInNow(fromModal = false) {
+  if (S.checkin) return;
+  const report = (msg) => { if (fromModal && S.locModal) { S.locMsg = msg; renderModal(); } else toast(msg); };
+  if (!navigator.geolocation) return report("✗ This browser can't read your location.");
+  setCheckin(true);
+  if (fromModal) report("Getting this device's location…");
+  try {
+    if (S.locKey === undefined || S.locKey === null) S.locKey = (await S.backend.getLocationKey(S.me)) || null;
+  } catch (e) { console.error(e); S.locKey = null; }
+  if (!S.locKey) {
+    // Not sharing yet: open the Location panel so they can turn it on first.
+    setCheckin(false);
+    S.locModal = true; S.locMsg = "Turn on sharing first. Then you can check in anytime with one tap.";
+    return renderModal();
+  }
   navigator.geolocation.getCurrentPosition(
-    (pos) => locAction(async () => {
-      await S.backend.sendPing(S.me, S.locKey, +pos.coords.latitude.toFixed(5), +pos.coords.longitude.toFixed(5), "browser-test");
-      S.locMsg = mapEnabled() || isAdmin()
-        ? "✓ Test check-in sent. You should appear on the Field map now. Your setup works; next, build the Shortcut."
-        : "✓ Test check-in sent and recorded. Your setup works; next, build the Shortcut. (The map is hidden right now, so you won't see it yet.)";
-    }),
-    (err) => { S.locMsg = `✗ Location unavailable (${err.message}). Allow location for this site and try again.`; renderModal(); },
-    { enableHighAccuracy: true, timeout: 15000 },
+    async (pos) => {
+      try {
+        await S.backend.sendPing(S.me, S.locKey, +pos.coords.latitude.toFixed(5), +pos.coords.longitude.toFixed(5), "app");
+        report(mapEnabled() || isAdmin()
+          ? "✓ Checked in. Your spot on the Field map is updated."
+          : "✓ Checked in and recorded. (The map is hidden right now, so you won't see it yet.)");
+      } catch (e) {
+        console.error(e);
+        report(`✗ Check-in failed (${e.message || e.code}).`);
+      } finally { setCheckin(false); }
+    },
+    (err) => {
+      setCheckin(false);
+      report(err.code === 1
+        ? "✗ Location permission is off. Allow location for this site (or the installed app) in your settings, then try again."
+        : `✗ Couldn't get your location (${err.message}). Try again.`);
+    },
+    { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
   );
 }
 
@@ -658,7 +695,7 @@ function locModalHTML() {
   if (!S.locKey) {
     return `<span class="eyebrow">Location sharing · Off</span>
       <h2>Share your location with the squad?</h2>
-      <p>Your phone sends a check-in about every ${CHECKIN_HOURS} hours from an automation you set up yourself. Only the 7 signed-in players can see it, and only your <b>latest</b> check-in is kept, with no history.</p>
+      <p>Check in from the app whenever you like, and optionally have your phone check in about every ${CHECKIN_HOURS} hours from an automation you set up yourself. Only the 7 signed-in players can see it, and only your <b>latest</b> check-in is kept, with no history.</p>
       <p style="margin-top:10px">You can stop anytime here, or by deleting the automation on your phone.</p>
       ${msg}
       <div class="actions"><button class="btn btn-ghost" data-act="loc-close">Not now</button>
@@ -666,15 +703,19 @@ function locModalHTML() {
   }
   const url = S.backend.pingEndpoint(S.me);
   return `<span class="eyebrow">Location sharing · On</span>
-    <h2>Your check-in setup</h2>
-    <p>Put these into your Shortcut (iPhone/iPad) or automation app (Android). Keep the key private: anyone with it could post a fake location for you.</p>
+    <h2>Your check-ins</h2>
+    <p><b>Check in now</b> sends this device's current location. You can also use <b>Check in</b> on the Field map anytime.</p>
+    ${msg}
+    <div class="actions">
+      <button class="btn btn-primary" data-act="loc-test" ${S.checkin ? "disabled" : ""}>Check in now</button>
+    </div>
+    <h3 class="sub-h">Automatic check-ins (optional)</h3>
+    <p>To check in every ${CHECKIN_HOURS} hours without opening the app, put these into a Shortcut (iPhone/iPad) or automation app (Android). Keep the key private: anyone with it could post a fake location for you.</p>
     <div class="codefield"><div class="codehead"><b>1 · URL</b> <span class="mono dim">Method: PUT</span><button class="btn btn-sm" data-act="copy" data-copy="url">Copy</button></div><code>${esc(url)}</code></div>
     <div class="codefield"><div class="codehead"><b>2 · Request body</b><button class="btn btn-sm" data-act="copy" data-copy="body">Copy</button></div><code>${esc(pingBody(S.locKey))}</code>
       <small>Replace <b>LAT</b> and <b>LNG</b> with the Latitude and Longitude variables from <i>Get Current Location</i>.</small></div>
-    ${msg}
     <div class="actions">
-      <button class="btn btn-primary" data-act="loc-test">Test from this device</button>
-      <a class="btn" href="LOCATION-SHARING.md" target="_blank" rel="noopener">Setup guide</a>
+      <a class="btn" href="LOCATION-SHARING.md" target="_blank" rel="noopener">Shortcut setup guide</a>
     </div>
     <div class="actions" style="margin-top:8px">
       <button class="btn btn-sm btn-ghost" data-act="loc-regen">New key</button>
@@ -940,6 +981,9 @@ function leaderboardHTML(d) {
 // ── Modals ───────────────────────────────────────────────────
 function modalSpec() {
   if (S.screen !== "main") return null;
+  if (S.alertModal) {
+    return { key: `alerts:${S.push === undefined ? "?" : JSON.stringify(S.push)}:${S.pushMsg}:${S.pushBusy}`, cls: "", html: alertModalHTML() };
+  }
   if (S.locModal) {
     return { key: `loc:${S.locKey === undefined ? "?" : S.locKey || "-"}:${S.locMsg}`, cls: "", html: locModalHTML() };
   }
@@ -1031,6 +1075,147 @@ function checkAlerts() {
   }
 }
 
+// ── Daily brief (push notifications, sent by the GitHub Action in tools/send-briefs.mjs) ──
+// Each device that opts in is stored at push/<player>/<device> with its push address and chosen hour.
+const IS_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const STANDALONE = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const myTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
+function deviceId() {
+  let id = store.get("device");
+  if (!id) { id = "d" + randomKey().replace(/[^A-Za-z0-9]/g, "").slice(0, 16); store.set("device", id); }
+  return id;
+}
+const hourLabel = (h) => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric" });
+const b64uBytes = (s) => {
+  const bin = atob((s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+};
+
+function todaysBrief() {
+  const state = briefState(S.game);
+  if (!state) return null;
+  const names = Object.fromEntries(playerIds().map((id) => [id, name(id)]));
+  return buildBrief({ pid: S.me, state, names, date: localParts(now(), myTz()).date, now: now() });
+}
+
+// Asks for permission, gets this browser's push address, and saves it with the chosen hour.
+// Must start from a tap (iOS only shows the permission prompt in response to one).
+async function pushOn(hour) {
+  const perm = await Notification.requestPermission();
+  if (perm !== "granted") {
+    throw new Error(perm === "denied"
+      ? "Notifications are blocked for this app. Turn them on in your device or browser settings, then try again."
+      : "Notification permission wasn't granted.");
+  }
+  let keys = { endpoint: "https://demo.invalid/push", keys: { p256dh: "demo", auth: "demo" } }; // demo: nothing is sent
+  if (!DEMO) {
+    if (!VAPID_PUBLIC_KEY) throw new Error("Daily briefs aren't set up yet. The admin still needs to add the notification key (see README).");
+    const reg = await navigator.serviceWorker.ready;
+    const appKey = b64uBytes(VAPID_PUBLIC_KEY);
+    let sub = await reg.pushManager.getSubscription();
+    const subKey = sub?.options?.applicationServerKey;
+    if (sub && subKey && new Uint8Array(subKey).join() !== appKey.join()) { await sub.unsubscribe(); sub = null; } // key was changed
+    sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appKey });
+    const j = sub.toJSON();
+    keys = { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } };
+  }
+  await S.backend.savePush(S.me, deviceId(), { ...keys, hour, tz: myTz(), at: now() });
+  S.push = await S.backend.getPush(S.me, deviceId());
+}
+
+async function pushOff() {
+  if (!DEMO) {
+    try { const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); await sub?.unsubscribe(); } catch {}
+  }
+  await S.backend.removePush(S.me, deviceId());
+  S.push = null;
+}
+
+// Shows today's brief on this device right away (no server involved), as a preview and a permission check.
+async function previewBrief() {
+  const b = todaysBrief();
+  if (!b) return;
+  if (Notification.permission !== "granted" && (await Notification.requestPermission()) !== "granted") {
+    throw new Error("Allow notifications to see the preview.");
+  }
+  const opts = { body: b.body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "brief-preview" };
+  const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
+  if (reg) await reg.showNotification(b.title, opts); else new Notification(b.title, opts);
+  S.pushMsg = "✓ Preview sent. If nothing appeared, check that notifications are allowed and Focus / Do Not Disturb is off.";
+}
+
+// On each app start: if the browser rotated this device's push address, update the stored one.
+async function syncPush() {
+  if (DEMO || !VAPID_PUBLIC_KEY || !pushSupported() || Notification.permission !== "granted") return;
+  try {
+    const saved = await S.backend.getPush(S.me, deviceId());
+    if (!saved) return;
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (!sub) return;
+    const j = sub.toJSON();
+    if (j.endpoint !== saved.endpoint) await S.backend.savePush(S.me, deviceId(), { endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth }, tz: myTz() });
+    else if (saved.tz !== myTz()) await S.backend.savePush(S.me, deviceId(), { tz: myTz() }); // traveled
+  } catch (e) { console.warn("Push sync skipped:", e); }
+}
+
+async function openAlertModal() {
+  S.alertModal = true; S.push = undefined; S.pushMsg = "";
+  renderModal();
+  try { S.push = await S.backend.getPush(S.me, deviceId()); }
+  catch (e) { console.error(e); S.push = null; S.pushMsg = "Couldn't check your notification settings. Did the admin publish the latest database rules?"; }
+  renderModal();
+}
+
+async function pushAction(fn) {
+  if (S.pushBusy) return;
+  S.pushBusy = true; S.pushMsg = "";
+  try { await fn(); } catch (e) { console.error(e); S.pushMsg = `✗ ${e.message || e.code}`; }
+  finally { S.pushBusy = false; renderModal(); }
+}
+
+function alertModalHTML() {
+  const head = `<span class="eyebrow">Alerts · Daily brief</span>`;
+  if (S.push === undefined) return `${head}<h2>Checking…</h2><div class="loader" style="margin-top:16px"></div>`;
+  const b = todaysBrief();
+  const on = !!S.push;
+  const hour = on ? S.push.hour : (S.pickHour ?? 9);
+  const msg = S.pushMsg ? `<p class="loc-msg">${esc(S.pushMsg)}</p>` : "";
+  const preview = b ? `
+    <div class="brief-card" aria-label="Today's brief">
+      <span class="brief-app"><span class="brand-mark"></span>TAG//OPS · today</span>
+      <b>${esc(b.title)}</b><span>${esc(b.body)}</span>
+    </div>` : "";
+
+  let blocker = "";
+  if (IS_IOS && !STANDALONE) {
+    blocker = `<p class="loc-msg">On iPhone/iPad, notifications only work in the installed app. Tap <b>Share → Add to Home Screen</b> in Safari, open TAG//OPS from your home screen, sign in, and come back here.</p>`;
+  } else if (!pushSupported()) {
+    blocker = `<p class="loc-msg">This browser can't receive notifications. Try Chrome, Edge, Firefox, or Safari (installed to the home screen on iPhone/iPad).</p>`;
+  } else if (Notification.permission === "denied") {
+    blocker = `<p class="loc-msg">Notifications are blocked for this site. Allow them in your browser or device settings, then reopen this panel.</p>`;
+  }
+  const hourSel = `<select class="field" id="brief-hour" aria-label="Delivery time" ${blocker ? "disabled" : ""}>
+      ${Array.from({ length: 24 }, (_, h) => `<option value="${h}" ${h === hour ? "selected" : ""}>${hourLabel(h)}</option>`).join("")}
+    </select>`;
+
+  return `${head}
+    <h2>${on ? "Daily brief is on" : "Get a daily brief?"}</h2>
+    <p>One notification a day on this device: who's IT, how long it's been, and a fresh prompt to keep you on your toes. A different one every day.</p>
+    ${preview}
+    <label class="brief-time"><span>Deliver at</span>${hourSel}</label>
+    <p class="hint">Your time zone (${esc(myTz())}). It usually arrives within half an hour of the time you pick.</p>
+    ${blocker}${msg}
+    <div class="actions">
+      ${on
+        ? `<button class="btn" data-act="brief-preview" ${S.pushBusy || blocker ? "disabled" : ""}>Preview on this device</button>
+           <button class="btn btn-ghost" data-act="brief-off" ${S.pushBusy ? "disabled" : ""}>Turn off</button>`
+        : `<button class="btn btn-primary" data-act="brief-on" ${S.pushBusy || blocker ? "disabled" : ""}>Turn on daily brief</button>`}
+    </div>
+    <p class="hint" style="margin-top:14px">Allowing notifications also lets the app alert you to incoming tags and audits while it's open in the background. Each device signs up separately.</p>
+    <div class="actions" style="margin-top:8px"><button class="btn btn-sm" data-act="alerts-close">Close</button></div>`;
+}
+
 // ── Demo bar ─────────────────────────────────────────────────
 function renderDemoBar() {
   if (!DEMO) return;
@@ -1083,7 +1268,8 @@ document.addEventListener("click", (e) => {
       if (!confirm("Stop sharing? Your location is removed from the map right away, and your Shortcut's check-ins will be rejected. Also delete the automation on your phone.")) break;
       locAction(async () => { await S.backend.stopSharing(S.me); S.locKey = null; S.locMsg = "Sharing is off and your location was removed."; });
       break;
-    case "loc-test": testPing(); break;
+    case "loc-test": checkInNow(true); break;
+    case "checkin": checkInNow(false); break;
     case "copy": {
       const txt = el.dataset.copy === "url" ? S.backend.pingEndpoint(S.me) : pingBody(S.locKey);
       navigator.clipboard.writeText(txt).then(() => toast("Copied."), () => toast("Couldn't copy. Select the text manually."));
@@ -1126,7 +1312,15 @@ document.addEventListener("click", (e) => {
       run(ops.adminUndo(pkey(last)));
       break;
     }
-    case "alerts": Notification.requestPermission().then(() => render()); break;
+    case "alerts": openAlertModal(); break;
+    case "alerts-close": S.alertModal = false; renderModal(); break;
+    case "brief-on": {
+      const hour = +document.getElementById("brief-hour").value;
+      pushAction(async () => { await pushOn(hour); S.pushMsg = `✓ You're signed up. Your first brief arrives at ${hourLabel(hour)}.`; });
+      break;
+    }
+    case "brief-off": pushAction(pushOff); break;
+    case "brief-preview": pushAction(previewBrief); break;
     case "demo-reset": S.backend.reset?.(); toast("Demo data reset."); break;
   }
 });
@@ -1137,7 +1331,19 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "start-form") { e.preventDefault(); submitStart(e.target); }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && (S.confirm || S.pwModal || S.locModal)) { S.confirm = null; S.pwModal = false; S.locModal = false; renderModal(); }
+  if (e.key === "Escape" && (S.confirm || S.pwModal || S.locModal || S.alertModal)) { S.confirm = null; S.pwModal = false; S.locModal = false; S.alertModal = false; renderModal(); }
+});
+// Changing the delivery time saves right away when the brief is already on.
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "brief-hour") return;
+  const hour = +e.target.value;
+  S.pickHour = hour;
+  if (!S.push) return;
+  pushAction(async () => {
+    await S.backend.savePush(S.me, deviceId(), { hour, tz: myTz() });
+    S.push = await S.backend.getPush(S.me, deviceId());
+    S.pushMsg = `✓ Saved. Your brief arrives daily at ${hourLabel(hour)}.`;
+  });
 });
 
 // ── Clock tick: live timers, leaderboard, auto-escalation ───

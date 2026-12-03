@@ -92,6 +92,18 @@ export function createBackend() {
     async getLocationKey(pid) { return L.keys[pid] || null; },
     async setLocationKey(pid, key) { L.keys[pid] = key; saveLocs(); },
     async stopSharing(pid) { delete L.keys[pid]; delete L.locs[pid]; saveLocs(); emitLocs(); },
+    // Daily brief preferences (demo: stored in this browser only; nothing is actually sent).
+    async getPush(pid, dev) { try { return JSON.parse(localStorage.getItem("tagops-demo-push") || "{}")[`${pid}/${dev}`] || null; } catch { return null; } },
+    async savePush(pid, dev, data) {
+      const all = JSON.parse(localStorage.getItem("tagops-demo-push") || "{}");
+      all[`${pid}/${dev}`] = { ...(all[`${pid}/${dev}`] || {}), ...data };
+      localStorage.setItem("tagops-demo-push", JSON.stringify(all));
+    },
+    async removePush(pid, dev) {
+      const all = JSON.parse(localStorage.getItem("tagops-demo-push") || "{}");
+      delete all[`${pid}/${dev}`];
+      localStorage.setItem("tagops-demo-push", JSON.stringify(all));
+    },
     pingEndpoint(pid) { return `https://YOUR-PROJECT-default-rtdb.firebaseio.com/locations/${pid}.json`; },
     async sendPing(pid, key, lat, lng, src) {
       if (!key || L.keys[pid] !== key) throw new Error("HTTP 401 Permission denied (key mismatch)");

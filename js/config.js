@@ -35,6 +35,11 @@ export const PLAYERS = [
 // 3) Minutes a tagged player has to accept before the tag automatically goes to a squad audit.
 export const RESPONSE_TIMEOUT_MIN = 60;
 
+// 4) Daily brief notifications. Paste the PUBLIC key printed by `node tools/make-vapid-keys.mjs`.
+//    (Public by design. The private half goes only in the GitHub secret VAPID_PRIVATE_KEY.)
+//    Leave empty to keep the feature switched off.
+export const VAPID_PUBLIC_KEY = "BGj1dE0wxyYHM_foCJrft0vwKeLru7EiJ7OOr7n3TMBPeSPHssF35NjYDh7xAwUd49SwgsI2_3XViMivL9rgD6s";
+
 // Internal: each player's Firebase Auth login is `<id>@<EMAIL_DOMAIN>`. No email is ever sent.
 // (example.com is a reserved domain, so these addresses can never belong to a real person.)
 export const EMAIL_DOMAIN = "agents.tagops.example.com";

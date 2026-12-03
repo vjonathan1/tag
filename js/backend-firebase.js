@@ -86,7 +86,12 @@ export function createBackend() {
     clearLocations(ids) { return update(ref(db), Object.fromEntries(ids.map((id) => [`locations/${id}`, null]))); },
     stopSharing(pid) { return update(ref(db), { [`locationKeys/${pid}`]: null, [`locations/${pid}`]: null }); },
     pingEndpoint(pid) { return `${firebaseConfig.databaseURL.replace(/\/+$/, "")}/locations/${pid}.json`; },
-    // Sends exactly what the Shortcut sends — used by the in-app "test from this device" button.
+    // ── Daily brief subscriptions: push/<player>/<device> (readable only by that player) ──
+    async getPush(pid, dev) { return (await get(ref(db, `push/${pid}/${dev}`))).val(); },
+    savePush(pid, dev, data) { return update(ref(db, `push/${pid}/${dev}`), data); }, // keeps `last`
+    removePush(pid, dev) { return set(ref(db, `push/${pid}/${dev}`), null); },
+
+    // Sends exactly what the Shortcut sends. Used by the in-app "Check in" buttons.
     async sendPing(pid, key, lat, lng, src) {
       const res = await fetch(this.pingEndpoint(pid), {
         method: "PUT",
