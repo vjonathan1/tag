@@ -9,7 +9,7 @@
   <title>Privacy & Data · TAG//OPS</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2305070a'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%233ee6c4' stroke-width='2.5'/%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' stroke='%233ee6c4' stroke-width='2.5'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600&family=Unbounded:wght@500;600;700;800&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=16">
+  <link rel="stylesheet" href="css/styles.css?v=17">
   <style>
     .doc { max-width: 760px; margin: 0 auto; padding: 28px 18px 64px; position: relative; z-index: 1; line-height: 1.6; }
     .doc h1 { font-family: var(--display); font-size: clamp(1.5rem, 5vw, 2.1rem); margin: 10px 0 4px; letter-spacing: -0.01em; }
@@ -61,11 +61,11 @@
       <h3 style="margin-top:0">The short version</h3>
       <ul>
         <li><b>Location sharing is off until you turn it on.</b> When it's on, the app keeps only your <b>latest</b> check-in, with no history.</li>
-        <li>That precision of that check-in is determined by the the permissions you grant, and can be changed at any time (by default, it's accurate to a few meters) and every signed-in player can see it.</li>
+        <li>The precision of that check-in is based on your <b>device settings</b> (by default, it's accurate to a few meters), and every signed-in player can see it.</li>
         <li>The app checks in only when you tap <b>Check in</b>, or when an automation <b>you</b> set up on your phone runs. It doesn't track you in the background.</li>
         <li>Your last check-in stays visible until you check in again or stop sharing, even if it's days old.</li>
-        <li>Without signing in as one of the squad's players, nobody can see the game, locations or anything else in the database. Only the first names are public (what you saw on the login screen).</li>
-        <li>There are no ads or analytics, and <b>nothing is sold to third parties or outside vendors.</b> Some outside services are needed to run the app (listed below), but each has limited access to just the data they need, as well as structures setup to protect sensitive information.</li>
+        <li>Without signing in as one of the squad's players, nobody can see the game, locations or anything else in the database. Only the first names are public. (What you saw when you logged in).</li>
+        <li>There are no ads or analytics, and <b>nothing is sold to third parties or outside vendors.</b> Some outside services are needed to run the app (listed below), but each has limited access to just the data they need, as well as structures set up to protect sensitive information.</li>
         <li>This is a hobby project without a formal security audit. Don't rely on it to protect information you'd be harmed by others seeing.</li>
       </ul>
     </div>
@@ -125,7 +125,7 @@
 
     <h2>How location sharing works</h2>
     <ul>
-      <li><b>You turn it on yourself</b> under <b>Location</b> at the bottom of the main screen. Until you do, nothing about your location is collected.</li>
+      <li><b>You turn it on yourself</b> under <b>your name</b> (top right) → <b>Location</b>. Until you do, nothing about your location is collected.</li>
       <li><b>Check-ins happen only two ways:</b> you tap <b>Check in</b> (your phone asks for location permission), or an Apple Shortcut or Android automation that <b>you</b> created runs. The app itself can't check in while it's closed.</li>
       <li><b>It's precise.</b> The app saves your coordinates to 5 decimal places (about 1 meter), and a Shortcut sends whatever your phone reports. Your phone's real accuracy varies, from a few meters outdoors to much less precise indoors.</li>
       <li><b>No history.</b> Each check-in overwrites the previous one. The app doesn't keep a trail of where you've been.</li>

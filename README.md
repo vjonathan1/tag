@@ -68,7 +68,7 @@ Admins see a **Command console** panel at the bottom of the main screen. It's co
 
 **How the reset works:** a web page can't change someone else's Firebase password (that needs a paid server plan). Instead, the app creates a fresh login for that player with the new password, points the roster at it, and removes the old login from the roster. The old account then has no access. It still shows in Firebase → Authentication → Users, and you can delete it there to tidy up, but you don't have to.
 
-**Admins can't reset their own password from the console.** Use **Change password** in the footer, or have a second admin do it. If the only admin forgets their password, use the console steps below to add a different player as admin.
+**Admins can't reset their own password from the console.** Use **Password** in the player menu (tap your name, top right), or have a second admin do it. If the only admin forgets their password, use the console steps below to add a different player as admin.
 
 ### Adding an admin after setup (or if you ran setup before admins existed)
 1. Publish the latest `database.rules.json` in Firebase → Realtime Database → **Rules**.
@@ -79,8 +79,8 @@ Admins see a **Command console** panel at the bottom of the main screen. It's co
 ## How sign-in works
 
 - Everyone opens the same site link. On the first visit on a device, they pick their name and type their password.
-- After that, the device stays signed in, even after closing the browser. **Sign out** in the footer ends the session on that device.
-- Players can change their own password from the footer (**Change password**). They need their current password to do it.
+- After that, the device stays signed in, even after closing the browser. **Sign out** in the player menu (tap your name, top right) ends the session on that device.
+- Players can change their own password from the player menu (**Password**). They need their current password to do it.
 - **Forgotten passwords:** an admin resets them from the Command console (see "Admin console"). Firebase's own "reset password" email can't be used, because the logins use placeholder email addresses.
 - Because the link is shared, the passwords are the only lock. Use real passwords (the generated ones are fine), not names or birthdays. Firebase slows down repeated wrong guesses automatically.
 
@@ -90,7 +90,7 @@ Admins see a **Command console** panel at the bottom of the main screen. It's co
 - Tag history entries and the game start can't be **edited** by the rules. But any rostered player who uses developer tools could still delete entries or forge a "confirmed" tag. The app itself enforces the game rules, such as only IT can tag and voters can't be the tagger or target. This is a trust-among-friends design. Making those rules tamper-proof would need server code (Firebase Cloud Functions, which requires the paid Blaze plan).
 - **Notifications:** players get tag prompts and audit requests in the app whenever it's open, plus a notification if they allowed notifications and the app is open in the background. The **daily brief** (below) is the only notification that reaches a closed app.
 - Times use the Firebase server clock, so a device with the wrong time won't skew the timers.
-- **Privacy page:** [privacy.html](privacy.html) explains to players what's stored, who can see it, the outside services involved, and the limits. It's linked from the footer, the sign-in screen and the Location panel. Update it (and its date) if the app starts collecting anything new.
+- **Privacy page:** [privacy.html](privacy.html) explains to players what's stored, who can see it, the outside services involved, and the limits. It's linked from the footer, the player menu, the sign-in screen and the Location panel. Update it (and its date) if the app starts collecting anything new.
 
 ## Install it like an app (PWA)
 
@@ -107,11 +107,11 @@ Notes:
 
 ## Location check-ins (opt-in)
 
-The **Field map** on the main screen shows each sharing player's latest check-in, sent about every 12 hours. Markers are teal, or red for the current tagger. The ring around each marker and the "last updated" time are teal when on schedule, amber when overdue (12–24h), and grey when stale (over 24h). Players turn it on themselves (footer → **Location**). After that they can tap **Check in** on the Field map anytime to post their current location, and optionally set up an Apple Shortcut or Android automation to check in automatically. Only the latest point is kept. Full setup and privacy notes: [LOCATION-SHARING.md](LOCATION-SHARING.md).
+The **Field map** on the main screen shows each sharing player's latest check-in, sent about every 12 hours. Markers are teal, or red for the current tagger. The ring around each marker and the "last updated" time are teal when on schedule, amber when overdue (12–24h), and grey when stale (over 24h). Players turn it on themselves (tap your name, top right → **Location**). After that they can tap **Check in** on the Field map anytime to post their current location, and optionally set up an Apple Shortcut or Android automation to check in automatically. Only the latest point is kept. Full setup and privacy notes: [LOCATION-SHARING.md](LOCATION-SHARING.md).
 
 ## Daily brief notifications (opt-in)
 
-Each player can sign up, per device, for one notification a day at an hour they choose (footer → **Alerts**). The first time someone opens the app on a device that isn't signed up, the Alerts panel opens by itself once (with a **Not now** button). It waits if a tag or audit prompt is on screen, and skips devices where notifications are blocked or unsupported. It says who's IT and how long it's been, with a rotating prompt: a "go tag someone" nudge for the tagger, a "stay on the lookout" warning for everyone else. The prompts live in `js/briefs.js`. Each player works through the whole list in their own random order before any prompt repeats. To preview a week of them: `node tools/send-briefs.mjs --preview`.
+Each player can sign up, per device, for one notification a day at an hour they choose (tap your name, top right → **Alerts**). The first time someone opens the app on a device that isn't signed up, the Alerts panel opens by itself once (with a **Not now** button). It waits if a tag or audit prompt is on screen, and skips devices where notifications are blocked or unsupported. It says who's IT and how long it's been, with a rotating prompt: a "go tag someone" nudge for the tagger, a "stay on the lookout" warning for everyone else. The prompts live in `js/briefs.js`. Each player works through the whole list in their own random order before any prompt repeats. To preview a week of them: `node tools/send-briefs.mjs --preview`.
 
 **How it's sent:** GitHub Pages can't run code on a schedule, so a free **GitHub Action** (`.github/workflows/daily-brief.yml`) runs every hour, reads the game with a Firebase service account, and sends a standard Web Push to each device whose chosen hour has come. Nothing to pay for and no server to run.
 

@@ -20,7 +20,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
 // Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -39,6 +39,7 @@ const S = {
   // Location sharing
   locs: {}, locSub: false, locModal: false, locKey: undefined, locMsg: "", locBusy: false, checkin: false,
   // Daily brief (Alerts panel)
+  menu: false,
   alertModal: false, push: undefined, pushMsg: "", pushBusy: false, pushSynced: false,
   map: null, mapEl: null, markers: {}, fitSig: null, leaflet: null,
 };
@@ -324,6 +325,57 @@ async function disconnect() {
 const ICON_LOCK = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor"/></svg>';
 const ICON_ALERT = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 21h20L12 3Z"/><path d="M12 10v5M12 18v.5"/></svg>';
 const ARROW = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+const svg = (paths, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const ICON = {
+  chevron: '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
+  bell: svg('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>'),
+  pin: svg('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>'),
+  key: svg('<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>'),
+  exit: svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>'),
+};
+
+// ── Player menu (opens from your name, top right) ──
+// Lives in its own root on <body>, outside #app, so live game updates (which re-render #app)
+// don't close it or replay its animation.
+const $menu = document.body.appendChild(Object.assign(document.createElement("div"), { id: "menu-root" }));
+const MENU_ITEMS = [
+  { act: "alerts", icon: "bell", label: "Alerts", sub: "Daily brief notifications" },
+  { act: "loc-open", icon: "pin", label: "Location", sub: "Check in and sharing" },
+  { act: "change-pw", icon: "key", label: "Password", sub: "Change your password" },
+];
+function menuItem({ act, icon, label, sub }, cls = "") {
+  return `<button type="button" class="me-item ${cls}" role="menuitem" data-act="${act}">
+    <span class="me-ico">${ICON[icon]}</span><span class="me-txt"><b>${label}</b><small>${sub}</small></span></button>`;
+}
+function renderMenu() {
+  const btn = document.getElementById("me-btn");
+  if (!S.menu || S.screen !== "main" || !S.me || !btn) { $menu.innerHTML = ""; btn?.setAttribute("aria-expanded", "false"); return; }
+  const isIt = S.game ? derive(S.game).it === S.me : false;
+  const r = btn.getBoundingClientRect();
+  const top = r.bottom + window.scrollY + 10;
+  const right = Math.max(12, document.documentElement.clientWidth - r.right);
+  $menu.innerHTML = `
+    <div class="menu-scrim" data-act="menu-close"></div>
+    <div class="me-menu ${isIt ? "is-it" : ""}" id="me-menu" role="menu" aria-label="Your menu" style="top:${top}px;right:${right}px">
+      <div class="me-head">
+        <div class="avatar xl ${isIt ? "hot" : ""}">${esc(initials(S.me))}</div>
+        <div class="me-name">${esc(name(S.me))}</div>
+        <div class="me-status"><span class="dot"></span>${isIt ? "You're IT" : "Agent · In the field"}</div>
+      </div>
+      <div class="me-items">${MENU_ITEMS.map((i) => menuItem(i)).join("")}</div>
+      <div class="me-sep"></div>
+      <div class="me-items">${menuItem({ act: "disconnect", icon: "exit", label: "Sign out", sub: "On this device" }, "danger")}</div>
+      <div class="me-foot"><a class="foot-link" href="privacy.html">Privacy &amp; data</a><span>v${APP_VERSION}</span></div>
+    </div>`;
+  btn.setAttribute("aria-expanded", "true");
+  $menu.querySelector(".me-item")?.focus({ preventScroll: true });
+}
+function setMenu(open, refocus = false) {
+  S.menu = open;
+  renderMenu();
+  if (!open && refocus) document.getElementById("me-btn")?.focus();
+}
+window.addEventListener("resize", () => { if (S.menu) setMenu(false); });
 
 function show(screen, message = "") {
   S.screen = screen; S.message = message;
@@ -340,6 +392,7 @@ function gate(icon, eyebrow, title, body) {
 function render() {
   document.body.classList.toggle("demo", DEMO);
   if (S.screen !== "main") document.body.classList.remove("mode-it");
+  if (S.screen !== "main" && S.menu) setMenu(false);
 
   switch (S.screen) {
     case "loading":
@@ -421,7 +474,9 @@ function renderMain() {
   $app.innerHTML = `
     <header class="topbar">
       <div class="brand"><span class="brand-mark"></span>TAG<span>//</span>OPS</div>
-      <div class="agent-chip"><span class="dot"></span><span class="lbl">Agent</span><b>${esc(name(me))}</b></div>
+      <button type="button" class="agent-chip" id="me-btn" data-act="menu" aria-haspopup="menu" aria-expanded="${S.menu}" aria-controls="me-menu" title="Your menu">
+        <span class="dot"></span><span class="lbl">Agent</span><b>${esc(name(me))}</b>${ICON.chevron}
+      </button>
     </header>
     <main class="wrap">
       <div class="stack">${hero}${pendingHTML(p)}${targets}</div>
@@ -457,12 +512,6 @@ function renderMain() {
       ${isAdmin() ? adminHTML(d, p) : ""}
       <footer class="foot">
         <span>TAG//OPS v${APP_VERSION} · ${playerIds().length} agents · ${d.log.length} confirmed tags · <a class="foot-link" href="privacy.html">Privacy</a></span>
-        <span class="foot-actions">
-          <button class="btn-link" data-act="alerts" title="Alerts and daily brief">Alerts</button>
-          <button class="btn-link" data-act="loc-open" title="Location sharing">Location</button>
-          <button class="btn-link" data-act="change-pw" title="Change password">Password</button>
-          <button class="btn-link" data-act="disconnect" title="Sign out on this device">Sign out</button>
-        </span>
       </footer>
     </main>`;
 
@@ -1163,7 +1212,7 @@ async function syncPush() {
 // Once per device: if this device isn't signed up for the daily brief, open the Alerts panel by itself
 // shortly after the main screen loads. Skipped when another prompt (a tag or audit) is on screen, when
 // the browser can't do notifications at all, or when they're blocked. Whatever the player picks, it
-// doesn't ask again on this device; the footer's Alerts link is always there.
+// doesn't ask again on this device; Alerts is always in the menu under the player's name.
 // (iPhone/iPad in Safari still sees it: the panel explains how to install the app, and the installed
 // app keeps its own storage, so it asks once more there, where signing up actually works.)
 async function maybePromptBrief() {
@@ -1237,7 +1286,7 @@ function alertModalHTML() {
     </div>
     <p class="hint" style="margin-top:14px">Allowing notifications also lets the app alert you to incoming tags and audits while it's open in the background. Each device signs up separately.</p>
     <div class="actions" style="margin-top:8px"><button class="btn btn-sm" data-act="alerts-close">${S.alertAuto && !on ? "Not now" : "Close"}</button></div>
-    ${S.alertAuto && !on ? '<p class="hint" style="text-align:center">You can turn it on anytime from <b>Alerts</b> at the bottom of the screen.</p>' : ""}`;
+    ${S.alertAuto && !on ? '<p class="hint" style="text-align:center">You can turn it on anytime under <b>your name</b> (top right) → <b>Alerts</b>.</p>' : ""}`;
 }
 
 // ── Demo bar ─────────────────────────────────────────────────
@@ -1267,7 +1316,11 @@ document.addEventListener("click", (e) => {
   const el = e.target.closest("[data-act]");
   if (!el) return;
   const act = el.dataset.act;
+  // Choosing anything in the player menu closes it first; the chosen action then runs as usual.
+  if (el.closest("#menu-root") && act !== "menu-close") setMenu(false);
   switch (act) {
+    case "menu": setMenu(!S.menu); break;
+    case "menu-close": setMenu(false); break;
     case "tag": S.confirm = el.dataset.id; renderModal(); break;
     case "cancel-confirm": S.confirm = null; renderModal(); break;
     case "confirm-tag": { const t = S.confirm; S.confirm = null; renderModal(); run(ops.tag(t)); break; }
@@ -1355,6 +1408,15 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "start-form") { e.preventDefault(); submitStart(e.target); }
 });
 document.addEventListener("keydown", (e) => {
+  if (S.menu) {
+    // Menu keys: Escape closes (back to the name button); arrows / Home / End move between items.
+    if (e.key === "Escape") { e.preventDefault(); setMenu(false, true); return; }
+    const items = [...$menu.querySelectorAll(".me-item")];
+    const i = items.indexOf(document.activeElement);
+    const go = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key];
+    if (go !== undefined && items.length) { e.preventDefault(); items[(go + items.length) % items.length].focus(); return; }
+    if (e.key === "Tab") setTimeout(() => { if (S.menu && !$menu.contains(document.activeElement)) setMenu(false); });
+  }
   if (e.key === "Escape" && (S.confirm || S.pwModal || S.locModal || S.alertModal)) { S.confirm = null; S.pwModal = false; S.locModal = false; S.alertModal = false; renderModal(); }
 });
 // Changing the delivery time saves right away when the brief is already on.
