@@ -20,7 +20,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
 // Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -469,7 +469,7 @@ function renderMain() {
     [...f.elements].forEach((el) => { const k = `${f.id}.${el.name}`; if (el.name && k in keepFields) el.value = keepFields[k]; }));
   document.querySelectorAll("#admin-console, #admin-console details").forEach((el, i) => { if (i < keepOpen.length) el.open = keepOpen[i] || (i === 0 && !!S.lastReset); });
   mountMap();
-  if (!S.pushSynced) { S.pushSynced = true; syncPush(); }
+  if (!S.pushSynced) { S.pushSynced = true; syncPush(); setTimeout(maybePromptBrief, 1500); }
 }
 
 // ── Field map (Leaflet, loaded on demand) ───────────────────
@@ -1159,7 +1159,29 @@ async function syncPush() {
   } catch (e) { console.warn("Push sync skipped:", e); }
 }
 
+// Once per device: if this device isn't signed up for the daily brief, open the Alerts panel by itself
+// shortly after the main screen loads. Skipped when another prompt (a tag or audit) is on screen, when
+// the browser can't do notifications at all, or when they're blocked. Whatever the player picks, it
+// doesn't ask again on this device; the footer's Alerts link is always there.
+// (iPhone/iPad in Safari still sees it: the panel explains how to install the app, and the installed
+// app keeps its own storage, so it asks once more there, where signing up actually works.)
+async function maybePromptBrief() {
+  if (store.get("briefAsked") || S.screen !== "main" || !S.me) return;
+  if (!DEMO && !VAPID_PUBLIC_KEY) return;                        // feature not set up
+  const iosInBrowser = IS_IOS && !STANDALONE;
+  if (!iosInBrowser && (!pushSupported() || Notification.permission === "denied")) return;
+  let saved;
+  try { saved = await S.backend.getPush(S.me, deviceId()); } catch { return; } // rules not published: try another day
+  if (saved) { store.set("briefAsked", "1"); return; }           // already on
+  if ($modal.innerHTML.trim() || S.screen !== "main") return;    // something else needs attention; next open
+  store.set("briefAsked", "1");
+  S.alertAuto = true;
+  S.alertModal = true; S.push = null; S.pushMsg = "";
+  renderModal();
+}
+
 async function openAlertModal() {
+  S.alertAuto = false;
   S.alertModal = true; S.push = undefined; S.pushMsg = "";
   renderModal();
   try { S.push = await S.backend.getPush(S.me, deviceId()); }
@@ -1175,7 +1197,7 @@ async function pushAction(fn) {
 }
 
 function alertModalHTML() {
-  const head = `<span class="eyebrow">Alerts · Daily brief</span>`;
+  const head = `<span class="eyebrow">${S.alertAuto ? "New · Daily brief" : "Alerts · Daily brief"}</span>`;
   if (S.push === undefined) return `${head}<h2>Checking…</h2><div class="loader" style="margin-top:16px"></div>`;
   const b = todaysBrief();
   const on = !!S.push;
@@ -1213,7 +1235,8 @@ function alertModalHTML() {
         : `<button class="btn btn-primary" data-act="brief-on" ${S.pushBusy || blocker ? "disabled" : ""}>Turn on daily brief</button>`}
     </div>
     <p class="hint" style="margin-top:14px">Allowing notifications also lets the app alert you to incoming tags and audits while it's open in the background. Each device signs up separately.</p>
-    <div class="actions" style="margin-top:8px"><button class="btn btn-sm" data-act="alerts-close">Close</button></div>`;
+    <div class="actions" style="margin-top:8px"><button class="btn btn-sm" data-act="alerts-close">${S.alertAuto && !on ? "Not now" : "Close"}</button></div>
+    ${S.alertAuto && !on ? '<p class="hint" style="text-align:center">You can turn it on anytime from <b>Alerts</b> at the bottom of the screen.</p>' : ""}`;
 }
 
 // ── Demo bar ─────────────────────────────────────────────────
@@ -1313,7 +1336,7 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "alerts": openAlertModal(); break;
-    case "alerts-close": S.alertModal = false; renderModal(); break;
+    case "alerts-close": S.alertModal = false; S.alertAuto = false; renderModal(); break;
     case "brief-on": {
       const hour = +document.getElementById("brief-hour").value;
       pushAction(async () => { await pushOn(hour); S.pushMsg = `✓ You're signed up. Your first brief arrives at ${hourLabel(hour)}.`; });
