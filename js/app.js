@@ -20,7 +20,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
 // Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -621,7 +621,7 @@ function locListHTML(d) {
     const p = S.locs[id];
     const place = p ? placeFor(p) : null;
     return `
-      <li class="loc-row ${p ? freshness(p.at) : "off"}">
+      <li class="loc-row ${p ? `${freshness(p.at)} can-focus` : "off"}" ${p ? `data-act="loc-focus" data-id="${esc(id)}" role="button" tabindex="0" aria-label="Show ${esc(name(id))} on the map"` : ""}>
         <span class="avatar sm ${id === it ? "hot" : ""}">${esc(initials(id))}</span>
         <span class="loc-main">
           <span class="loc-name">${esc(name(id))}${id === S.me ? " <i>You</i>" : ""}</span>
@@ -655,18 +655,47 @@ function updateMap() {
   }
   // Re-zoom to show everyone whenever the set of check-ins changes (someone new appears,
   // moves, or stops sharing). "Fit all" does the same on demand after manual panning.
+  // Each player's check-in arrives from the database separately, a moment apart. Leaflet ignores
+  // a new zoom while an earlier zoom animation is still running, so refitting on every arrival
+  // could stop partway with only some players in view. Wait until arrivals settle, then fit once.
   const sig = pts.map((p) => p.join(",")).join("|");
-  if (sig !== S.fitSig) { S.fitSig = sig; fitMap(pts); }
+  if (sig !== S.fitSig) {
+    S.fitSig = sig;
+    clearTimeout(S.fitTimer);
+    S.fitTimer = setTimeout(() => fitMap(null, false), 350);
+  }
 }
 
-function fitMap(pts) {
+function fitMap(pts, animate = true) {
   if (!S.map) return;
   pts = pts || playerIds().map((id) => S.locs[id]).filter(Boolean).map((p) => [p.lat, p.lng]);
   if (!pts.length) return;
+  // Leaflet drops a zoom requested while another zoom animation is running (even with
+  // animate: false), so wait for that one to finish, then fit.
+  if (S.map._animatingZoom) { S.map.once("zoomend", () => fitMap(pts, animate)); return; }
   S.map.invalidateSize();
+  S.map.stop(); // end any pan or fly in progress
   // One person → close-up of their area; several → the smallest view containing all of them.
-  if (pts.length === 1) S.map.setView(pts[0], 14);
-  else S.map.fitBounds(pts, { padding: [36, 36], maxZoom: 15 });
+  if (pts.length === 1) S.map.setView(pts[0], 14, { animate });
+  else S.map.fitBounds(pts, { padding: [36, 36], maxZoom: 15, animate });
+}
+
+// Tapping a name in the check-in list: glide to that player's marker and show its label.
+function focusPlayer(id) {
+  const p = S.locs[id], m = S.markers[id];
+  if (!S.map || !p || !m) return;
+  clearTimeout(S.fitTimer); // don't let a pending auto-fit pull the view away again
+  // Bring the map on screen first if the list was scrolled below it (phones).
+  const r = S.mapEl.getBoundingClientRect();
+  if (r.top < 0 || r.bottom > window.innerHeight) S.mapEl.scrollIntoView({ behavior: "smooth", block: "center" });
+  Object.values(S.markers).forEach((x) => x !== m && x.closeTooltip());
+  if (S.map._animatingZoom) { S.map.once("zoomend", () => focusPlayer(id)); return; }
+  S.map.invalidateSize();
+  S.map.stop();
+  const zoom = Math.max(S.map.getZoom(), 13);
+  S.map.once("moveend", () => m.openTooltip());
+  S.map.flyTo([p.lat, p.lng], zoom, { duration: 0.8 });
+  m.openTooltip(); // also show it right away, in case the map doesn't need to move
 }
 
 // ── Location sharing setup ───────────────────────────────────
@@ -1352,7 +1381,8 @@ document.addEventListener("click", (e) => {
       navigator.clipboard.writeText(txt).then(() => toast("Copied."), () => toast("Couldn't copy. Select the text manually."));
       break;
     }
-    case "fit-map": fitMap(); break;
+    case "fit-map": clearTimeout(S.fitTimer); Object.values(S.markers).forEach((x) => x.closeTooltip()); fitMap(); break;
+    case "loc-focus": focusPlayer(el.dataset.id); break;
     case "admin-map": {
       const turnOn = !mapEnabled();
       if (!confirm(turnOn ? "Turn the Field map on for everyone?" : "Hide the Field map from players? Admins still see it, and check-ins keep coming in.")) break;
@@ -1408,6 +1438,8 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "start-form") { e.preventDefault(); submitStart(e.target); }
 });
 document.addEventListener("keydown", (e) => {
+  // Check-in list rows act like buttons for keyboard users too.
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[data-act="loc-focus"]')) { e.preventDefault(); focusPlayer(e.target.dataset.id); return; }
   if (S.menu) {
     // Menu keys: Escape closes (back to the name button); arrows / Home / End move between items.
     if (e.key === "Escape") { e.preventDefault(); setMenu(false, true); return; }

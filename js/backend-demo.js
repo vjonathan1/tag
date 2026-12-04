@@ -86,7 +86,8 @@ export function createBackend() {
     },
     watchLocations(ids, cb) {
       const f = (id, pos) => { if (ids.includes(id)) cb(id, pos); };
-      locCbs.add(f); setTimeout(() => ids.forEach((id) => cb(id, L.locs[id] || null)), 0);
+      // Deliver one player at a time, a moment apart, the way Firebase's separate listeners do.
+      locCbs.add(f); ids.forEach((id, i) => setTimeout(() => cb(id, L.locs[id] || null), 120 * (i + 1)));
       return () => locCbs.delete(f);
     },
     async getLocationKey(pid) { return L.keys[pid] || null; },
