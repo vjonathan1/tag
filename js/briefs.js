@@ -68,7 +68,7 @@ const WATCH = {
   any: [
     "{it} has been IT for {dur}. Stay on the lookout!",
     "Field report: {it} is IT. Keep your head on a swivel.",
-    "Threat level elevated: {it} is IT.",
+    "🚨 Threat level elevated: {it} is IT.",
     "Check your six. {it} could be anywhere.",
     "{it} is IT. Trust no one who waves at you.",
     "Today's survival tip: never let {it} get within arm's reach.",
