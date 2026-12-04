@@ -511,3 +511,8 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 .brief-time select { padding: 10px 12px; font-family: var(--sans); letter-spacing: 0; }
 .modal .hint { color: var(--dim); font-size: 0.8rem; margin-top: 6px; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* Privacy link (footer + sign-in screen) */
+.foot-link { color: var(--muted); text-decoration: none; border-bottom: 1px dotted var(--dim); }
+.foot-link:hover { color: var(--text); }
+.gate-note { margin-top: 18px; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; }

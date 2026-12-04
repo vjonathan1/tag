@@ -20,7 +20,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
 // Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = 15;
+const APP_VERSION = 16;
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -364,7 +364,8 @@ function render() {
                   placeholder="${DEMO ? "Demo: any password" : "Password"}" required aria-label="Password">
            <button class="btn btn-primary" type="submit">Authenticate</button>
            <p class="err" id="login-err" role="alert"></p>
-         </form>`);
+         </form>
+         <p class="gate-note"><a class="foot-link" href="privacy.html">Privacy &amp; data</a></p>`);
       const $f = document.getElementById("login-form");
       document.getElementById(known ? "pass" : "agent").focus();
       $f.addEventListener("submit", (e) => {
@@ -455,7 +456,7 @@ function renderMain() {
       </section>` : ""}
       ${isAdmin() ? adminHTML(d, p) : ""}
       <footer class="foot">
-        <span>TAG//OPS v${APP_VERSION} · ${playerIds().length} agents · ${d.log.length} confirmed tags</span>
+        <span>TAG//OPS v${APP_VERSION} · ${playerIds().length} agents · ${d.log.length} confirmed tags · <a class="foot-link" href="privacy.html">Privacy</a></span>
         <span class="foot-actions">
           <button class="btn-link" data-act="alerts" title="Alerts and daily brief">Alerts</button>
           <button class="btn-link" data-act="loc-open" title="Location sharing">Location</button>
@@ -696,7 +697,7 @@ function locModalHTML() {
     return `<span class="eyebrow">Location sharing · Off</span>
       <h2>Share your location with the squad?</h2>
       <p>Check in from the app whenever you like, and optionally have your phone check in about every ${CHECKIN_HOURS} hours from an automation you set up yourself. Only the 7 signed-in players can see it, and only your <b>latest</b> check-in is kept, with no history.</p>
-      <p style="margin-top:10px">You can stop anytime here, or by deleting the automation on your phone.</p>
+      <p style="margin-top:10px">You can stop anytime here, or by deleting the automation on your phone. Details and limits: <a href="privacy.html" target="_blank" rel="noopener">Privacy &amp; data</a>.</p>
       ${msg}
       <div class="actions"><button class="btn btn-ghost" data-act="loc-close">Not now</button>
       <button class="btn btn-primary" data-act="loc-start">Turn on sharing</button></div>`;

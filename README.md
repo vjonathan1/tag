@@ -90,6 +90,7 @@ Admins see a **Command console** panel at the bottom of the main screen. It's co
 - Tag history entries and the game start can't be **edited** by the rules. But any rostered player who uses developer tools could still delete entries or forge a "confirmed" tag. The app itself enforces the game rules, such as only IT can tag and voters can't be the tagger or target. This is a trust-among-friends design. Making those rules tamper-proof would need server code (Firebase Cloud Functions, which requires the paid Blaze plan).
 - **Notifications:** players get tag prompts and audit requests in the app whenever it's open, plus a notification if they allowed notifications and the app is open in the background. The **daily brief** (below) is the only notification that reaches a closed app.
 - Times use the Firebase server clock, so a device with the wrong time won't skew the timers.
+- **Privacy page:** [privacy.html](privacy.html) explains to players what's stored, who can see it, the outside services involved, and the limits. It's linked from the footer, the sign-in screen and the Location panel. Update it (and its date) if the app starts collecting anything new.
 
 ## Install it like an app (PWA)
 
@@ -184,6 +185,7 @@ Then open `http://localhost:3000/?demo`.
 
 ```
 index.html             player app
+privacy.html           privacy & data page for players
 setup.html             one-time admin setup
 css/styles.css         theme
 js/config.js           Firebase config, roster, timeout   ← edit this

@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#05070a">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Privacy & data · TAG//OPS</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2305070a'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%233ee6c4' stroke-width='2.5'/%3E%3Cpath d='M16 4v8M16 20v8M4 16h8M20 16h8' stroke='%233ee6c4' stroke-width='2.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@300;400;500;600&family=Unbounded:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="css/styles.css?v=16">
+  <style>
+    .doc { max-width: 760px; margin: 0 auto; padding: 28px 18px 64px; position: relative; z-index: 1; line-height: 1.6; }
+    .doc h1 { font-family: var(--display); font-size: clamp(1.5rem, 5vw, 2.1rem); margin: 10px 0 4px; letter-spacing: -0.01em; }
+    .doc h2 { font-family: var(--display); font-size: 1.05rem; margin: 36px 0 10px; color: var(--accent); }
+    .doc h3 { font-size: 1rem; margin: 22px 0 6px; }
+    .doc p, .doc li { color: var(--muted); }
+    .doc b, .doc strong { color: var(--text); font-weight: 600; }
+    .doc ul { padding-left: 20px; }
+    .doc li { margin: 6px 0; }
+    .doc a { color: var(--accent); }
+    .doc .meta { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+    .doc .back { font-family: var(--mono); font-size: 0.75rem; letter-spacing: 0.1em; text-transform: uppercase; text-decoration: none; }
+    .doc .box { border: 1px solid var(--line-2); background: var(--panel); border-radius: var(--radius); padding: 14px 18px; margin: 16px 0; }
+    .doc .box.warn { border-color: rgba(var(--amber-rgb), 0.45); background: rgba(var(--amber-rgb), 0.06); }
+    .doc .tbl { overflow-x: auto; margin: 12px 0; }
+    .doc table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 0.9rem; }
+    .doc th, .doc td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--line-2); }
+    .doc th { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); font-weight: 500; }
+    .doc td { color: var(--muted); }
+    .doc td:first-child { color: var(--text); font-weight: 500; }
+    .doc code { font-family: var(--mono); font-size: 0.85em; }
+    /* Phones: each table row becomes a stacked card instead of scrolling sideways. */
+    @media (max-width: 640px) {
+      .doc table { min-width: 0; }
+      .doc thead { display: none; }
+      .doc tr { display: block; border: 1px solid var(--line-2); border-radius: 12px; padding: 10px 14px; margin: 10px 0; background: var(--panel); }
+      .doc td { display: block; border: 0; padding: 4px 0; }
+      .doc td:first-child { font-size: 0.98rem; padding-bottom: 6px; }
+      .doc td:nth-child(n+2)::before { display: block; font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim); }
+      .doc td:nth-child(2)::before { content: "Collected"; }
+      .doc table.access td:nth-child(2)::before { content: "Can they?"; }
+      .doc td:nth-child(3)::before { content: "Who can see it"; }
+      .doc td:nth-child(4)::before { content: "Kept"; }
+    }
+  </style>
+</head>
+<body>
+  <div class="grid-bg" aria-hidden="true"></div>
+  <main class="doc">
+    <a class="back" href="./">← Back to TAG//OPS</a>
+    <h1>Privacy &amp; data</h1>
+    <p class="meta">Last updated December 4, 2026</p>
+
+    <p>TAG//OPS is a private game app for a small group of friends. It's run by the friend who set it up (the
+      <b>organizer</b>), not by a company. This page explains, in plain language, what the app stores, who can see it,
+      and, just as important, what it <b>can't</b> promise. It describes how the app works. It isn't a legal contract.</p>
+
+    <div class="box">
+      <h3 style="margin-top:0">The short version</h3>
+      <ul>
+        <li><b>Location sharing is off until you turn it on.</b> When it's on, the app keeps only your <b>latest</b> check-in, with no history.</li>
+        <li>That check-in is your <b>precise</b> location (accurate to a few meters), and every signed-in player can see it, along with the organizer.</li>
+        <li>The app checks in only when you tap <b>Check in</b>, or when an automation <b>you</b> set up on your phone runs. It doesn't track you in the background.</li>
+        <li>Your last check-in stays visible until you check in again or stop sharing, even if it's days old.</li>
+        <li>Without signing in as one of the squad's players, nobody can see the game, locations or anything else in the database. Only the first names are public.</li>
+        <li>There are no ads or analytics, and nothing is sold. Some outside services are needed to run the app (listed below).</li>
+        <li>This is a hobby project with no security audit. Don't rely on it to protect information you'd be harmed by others seeing.</li>
+      </ul>
+    </div>
+
+    <h2>What's stored, and who can see it</h2>
+    <p>Game data is stored in a Google Firebase database. Firebase's access rules decide who can read each part.
+      The <b>organizer</b> (and anyone they give access to the Firebase project) can see <b>all</b> of it in Firebase's
+      console, regardless of these rules.</p>
+    <div class="tbl"><table>
+      <thead><tr><th>Data</th><th>When it's collected</th><th>Who can see it in the app</th><th>How long it's kept</th></tr></thead>
+      <tbody>
+        <tr><td>First name</td><td>Set by the organizer</td><td><b>Public.</b> It's in the app's code on GitHub, which anyone can view, and on the sign-in screen.</td><td>Until the organizer removes it</td></tr>
+        <tr><td>Name as entered at setup</td><td>Set by the organizer</td><td>Signed-in players</td><td>For the life of the game</td></tr>
+        <tr><td>Your login</td><td>When the organizer creates your account</td><td>Not shown. It's a made-up address (no real email). Firebase stores your password in a form no one can read back.</td><td>Until the account is deleted</td></tr>
+        <tr><td>Tags and audits: who tagged whom, when, how it was confirmed, and <b>how each player voted</b> in an audit</td><td>When you play</td><td>Signed-in players</td><td>For the life of the game, including voided and undone tags</td></tr>
+        <tr><td>Location check-in: latitude, longitude, time, and whether it came from the app or a Shortcut</td><td>Only after you turn on sharing, and only when you or your automation checks in</td><td>Signed-in players</td><td>Only the latest one. It's replaced by your next check-in and deleted when you stop sharing or an admin clears check-ins.</td></tr>
+        <tr><td>Your location key (the password your Shortcut uses)</td><td>When you turn on sharing</td><td>Only you</td><td>Until you stop sharing or make a new key</td></tr>
+        <tr><td>Daily brief signup: your device's push address, its encryption keys, the hour you picked, your time zone, and the date of your last brief</td><td>When you turn on the daily brief</td><td>Only you (and the job that sends the briefs)</td><td>Until you turn it off on that device, or the push service reports the device is gone</td></tr>
+      </tbody>
+    </table></div>
+    <p><b>Admins</b> are players with access to the Command console. In the app they can undo or void tags, clear everyone's
+      check-ins, hide the Field map, and reset passwords. When an admin resets your password, they choose the new one, so they
+      know it. Change it under <b>Password</b> afterward. Admins can't see your location key or daily brief signup in the app.</p>
+
+    <h2>How access is protected</h2>
+    <p>Anyone can open the app's web address, and its code is public on GitHub. That's fine, because the code contains
+      no game data. All game data lives in the Firebase database, and Firebase decides who can read or change it.</p>
+    <ul>
+      <li><b>Everything starts locked.</b> The database's security rules deny all reading and writing by default. Each
+        part is opened only to the people listed in the table above.</li>
+      <li><b>The rules run on Google's servers, not in the app.</b> Someone who skips the app and contacts the database
+        directly, or runs a modified copy of the app, still has to get past the same rules.</li>
+      <li><b>A login isn't enough: you have to be on the roster.</b> Signing in proves to Firebase which account you are.
+        The rules then check whether that account belongs to one of the squad's players. A stranger who creates their own
+        Firebase account for this app can sign in but can't see or change anything.</li>
+      <li><b>Passwords</b> are checked by Firebase over an encrypted connection and are never stored in the app or the
+        database. Firebase also slows down repeated wrong guesses.</li>
+      <li><b>The settings visible in the app's code</b> (such as the Firebase project name and "API key") only tell the
+        app which project to connect to. They don't grant access to anything. That's normal for Firebase apps.</li>
+    </ul>
+    <h3>What someone who isn't signed in as a player can and can't do</h3>
+    <div class="tbl"><table class="access">
+      <thead><tr><th>Someone who isn't signed in as a player…</th><th>Can they?</th></tr></thead>
+      <tbody>
+        <tr><td>See names, tags, the leaderboard, audit votes or anyone's location</td><td><b>No</b></td></tr>
+        <tr><td>See location keys or daily brief signups</td><td><b>No</b>. Even other players can't. Only the owner and the organizer can.</td></tr>
+        <tr><td>Report a tag, vote, or change the game</td><td><b>No</b></td></tr>
+        <tr><td>See the first names on the sign-in screen and in the public code</td><td><b>Yes</b></td></tr>
+        <tr><td>See each player's login ID (for example "eli", or "eli.r1a2b3" after a password reset). The sign-in screen needs it before anyone is signed in.</td><td><b>Yes</b>, but it's not a password and gives no access by itself</td></tr>
+        <tr><td>Post a location check-in for a player</td><td><b>Only with that player's location key</b>, which is how Shortcuts check in without signing in. They still can't read any locations.</td></tr>
+      </tbody>
+    </table></div>
+    <p><b>What the rules don't cover:</b> they keep outsiders out, but they trust the squad. A signed-in player can read
+      everything the app shows them directly from the database, and someone with technical skills could change game history
+      in ways the app wouldn't normally allow. The protection also depends on the rules being published correctly and on
+      every player keeping their password private.</p>
+
+    <h2>How location sharing works</h2>
+    <ul>
+      <li><b>You turn it on yourself</b> under <b>Location</b> at the bottom of the main screen. Until you do, nothing about your location is collected.</li>
+      <li><b>Check-ins happen only two ways:</b> you tap <b>Check in</b> (your phone asks for location permission), or an Apple Shortcut or Android automation that <b>you</b> created runs. The app itself can't check in while it's closed.</li>
+      <li><b>It's precise.</b> The app saves your coordinates to 5 decimal places (about 1 meter), and a Shortcut sends whatever your phone reports. Your phone's real accuracy varies, from a few meters outdoors to much less precise indoors.</li>
+      <li><b>No history.</b> Each check-in overwrites the previous one. The app doesn't keep a trail of where you've been.</li>
+      <li><b>Old check-ins stay up.</b> If you stop checking in, your last location stays visible, marked as overdue or stale, until you check in again or tap <b>Stop sharing</b>.</li>
+      <li><b>Stopping:</b> <b>Stop sharing</b> deletes your saved location and your key immediately. If you set up an automation, delete it on your phone too. Without the key its check-ins are rejected, but it will keep trying to run.</li>
+      <li><b>"City, ST" labels:</b> to label each marker with a town, the viewer's device sends a rounded version of the location (about 1 km) to OpenStreetMap's lookup service. The result is saved on that device so it isn't looked up again.</li>
+    </ul>
+
+    <h2>Daily brief notifications</h2>
+    <ul>
+      <li>Off unless you turn it on, separately on each device.</li>
+      <li>A scheduled job on GitHub (GitHub Actions) reads the signups and game state once an hour and sends each device its brief. Its logs contain only counts and error codes, never names or push addresses.</li>
+      <li>Notifications travel through your phone or browser maker's push service (Apple, Google or Mozilla). The message is encrypted so that only your device can read it.</li>
+      <li>Your time zone is saved so the brief arrives at your local hour. It reveals your rough region (for example, "America/Chicago").</li>
+      <li>A free scheduling service (cron-job.org) may be used to start the job on time. It holds a GitHub access token but never receives any player data.</li>
+    </ul>
+
+    <h2>What's saved on your device</h2>
+    <p>The app saves a few things in your browser's storage on this device: which player last signed in here, your sign-in session
+      (so you stay signed in), a random ID for this device (used for the daily brief), whether you've been asked about the
+      daily brief, and the cached "City, ST" labels. It also caches the app's own files so it opens offline. Signing out ends
+      the session. Clearing this site's data in your browser removes the rest.</p>
+
+    <h2>Outside services</h2>
+    <p>Running the app means your device connects to these services. Like any website, they receive your IP address and
+      basic device information when it does. Each has its own privacy policy.</p>
+    <ul>
+      <li><b>Google Firebase</b>: accounts, the game database, and the code the app uses to talk to them. The database is hosted in the United States.</li>
+      <li><b>GitHub</b>: hosts the app (GitHub Pages) and runs the daily brief job (GitHub Actions).</li>
+      <li><b>Apple, Google or Mozilla push services</b>: deliver notifications, if you turn them on.</li>
+      <li><b>OpenStreetMap</b>: map images and the "City, ST" lookup. Your device requests map images for the area on screen, which shows where the squad's markers are.</li>
+      <li><b>Cloudflare (cdnjs)</b>: delivers the map code.</li>
+      <li><b>Google Fonts</b>: the app's typefaces.</li>
+      <li><b>Your phone's automation app</b> (Apple Shortcuts or an Android app), if you set one up for automatic check-ins.</li>
+    </ul>
+
+    <h2>Limitations: please read</h2>
+    <div class="box warn">
+      <ul>
+        <li><b>Not a professional service.</b> It's a hobby project with no security review, warranty or guaranteed uptime. Protection depends on the database rules being right and on everyone keeping their password private.</li>
+        <li><b>The organizer can see everything.</b> That includes your latest exact location, when it was taken, your daily brief signup and every vote. This is true even for data the app hides from other players.</li>
+        <li><b>Other players can keep what they see.</b> The app keeps no history, but anyone can take a screenshot or write down a location while it's shown. Deleting your data can't undo that.</li>
+        <li><b>Hiding the Field map doesn't stop sharing.</b> When an admin hides the map, check-ins are still saved, and signed-in players' devices can still technically read them. To stop sharing, use <b>Stop sharing</b>.</li>
+        <li><b>Locations can be wrong or faked.</b> GPS can be off, a check-in can be hours old, and anyone with your location key can post a fake location for you. If you think your key leaked, tap <b>New key</b>.</li>
+        <li><b>Not end-to-end encrypted.</b> Data is encrypted while it travels and is protected by Firebase, but the database stores it in readable form for anyone with access to the project.</li>
+        <li><b>Deletion is about this app's database.</b> Removing data here doesn't control copies kept under the outside services' own policies, such as server logs or GitHub's job logs (which contain no player data).</li>
+        <li><b>Anyone signed in as you sees what you see.</b> If someone uses your unlocked phone or learns your password, they can see the squad's locations and act as you.</li>
+        <li><b>The public code shows first names.</b> The roster's first names are in the app's code on GitHub. No locations, game data or contact details are in the code.</li>
+      </ul>
+    </div>
+
+    <h2>Your choices</h2>
+    <ul>
+      <li><b>Location:</b> <b>Location → Stop sharing</b> deletes your saved location and key. <b>New key</b> disables your old Shortcut.</li>
+      <li><b>Notifications:</b> <b>Alerts → Turn off</b> removes this device's signup. Blocking notifications in your phone's settings also stops them.</li>
+      <li><b>Password:</b> change it anytime under <b>Password</b>.</li>
+      <li><b>Leaving or deleting your data:</b> ask the organizer. They can remove your account, your signups and your location from the database. Your past tags are part of everyone's game history, so removing them changes the leaderboard. Ask how they'd like to handle that.</li>
+      <li><b>Questions:</b> ask the organizer directly.</li>
+    </ul>
+
+    <h2>Changes</h2>
+    <p>If the app starts collecting something new or uses data differently, this page will be updated and the date at the
+      top will change.</p>
+
+    <p style="margin-top:32px"><a class="back" href="./">← Back to TAG//OPS</a></p>
+  </main>
+</body>
+</html>
