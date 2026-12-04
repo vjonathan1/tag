@@ -12,7 +12,7 @@ on:
         type: boolean
         default: false
       player:
-        description: "With 'force': only this player id (e.g. jonny). Leave blank for everyone."
+        description: "With 'force': only this player id (e.g. matt). Leave blank for everyone."
         type: string
         default: ""
 
