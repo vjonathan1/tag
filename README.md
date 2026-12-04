@@ -116,7 +116,7 @@ Each player can sign up, per device, for one notification a day at an hour they 
 
 **Limits:**
 - **iPhone/iPad:** works only in the installed app (Safari → Share → Add to Home Screen), iOS 16.4 or later. Turn it on from inside the installed app.
-- GitHub starts hourly jobs a little late (usually under 30 minutes). A skipped run is made up by the next one, up to 6 hours late.
+- The job runs at :50 each hour and sends the briefs due at the *next* hour, so they usually land a few minutes before or right at the chosen time (GitHub starts scheduled jobs a little late). A skipped run is made up by the next one, up to 6 hours late.
 - **GitHub pauses scheduled workflows in a public repo after 60 days without a commit.** It emails you first. Click **Enable workflow** on the Actions tab, or upload any change, to keep it running.
 
 ### One-time setup (about 15 minutes)
@@ -129,6 +129,7 @@ Each player can sign up, per device, for one notification a day at an hour they 
    - `VAPID_PRIVATE_KEY`: the private key from step 1.
 4. **Add the workflow file.** Drag-and-drop upload can skip folders starting with a dot, so create it by hand: repo → **Add file → Create new file**, name it `.github/workflows/daily-brief.yml` (typing the slashes makes the folders), paste the contents of that file from this folder, and **Commit changes**.
 5. **Upload** `package.json`, `js/config.js` (with the public key), and the other updated files. **Publish** the latest `database.rules.json` in Firebase.
+   - If the file landed somewhere else first and you moved or renamed it into place, GitHub may never start the hourly schedule (the Actions tab shows "Daily brief" with 0 runs). Fix: open the file on GitHub, click the pencil, change anything (e.g. the cron minute), and commit.
 6. **Test it.** Turn on the daily brief in the app (iPhone: from the installed app). Then repo → **Actions → Daily brief → Run workflow**, tick **force**, type your player id (e.g. `jonny`), and run it. A notification should arrive within a minute. The run's log shows only counts ("1 sent…"), never names, because Actions logs in a public repo are public.
 
 ## Game rules in the app
