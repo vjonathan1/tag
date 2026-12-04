@@ -1,0 +1,41 @@
+# Sends the TAG//OPS daily brief. Runs every hour; each device gets its brief at the hour its player chose.
+# Setup: see "Daily brief notifications" in README.md.
+name: Daily brief
+
+on:
+  schedule:
+    - cron: "50 * * * *" # every hour at :50; the script treats it as the NEXT hour's run, so GitHub's usual delay lands it near the hour
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Send now to every subscribed device, ignoring chosen times"
+        type: boolean
+        default: false
+      player:
+        description: "With 'force': only this player id (e.g. jonny). Leave blank for everyone."
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-brief
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm install --omit=dev --no-audit --no-fund
+      - run: node tools/send-briefs.mjs
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          FORCE: ${{ inputs.force }}
+          ONLY: ${{ inputs.player }}
