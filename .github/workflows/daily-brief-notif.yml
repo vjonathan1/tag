@@ -1,6 +1,6 @@
 # Sends the TAG//OPS daily brief. Runs every hour; each device gets its brief at the hour its player chose.
 # Setup: see "Daily brief notifications" in README.md.
-name: Daily brief
+name: Daily Brief Notifications
 
 on:
   schedule:
