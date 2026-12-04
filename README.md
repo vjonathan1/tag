@@ -129,8 +129,28 @@ Each player can sign up, per device, for one notification a day at an hour they 
    - `VAPID_PRIVATE_KEY`: the private key from step 1.
 4. **Add the workflow file.** Drag-and-drop upload can skip folders starting with a dot, so create it by hand: repo → **Add file → Create new file**, name it `.github/workflows/daily-brief.yml` (typing the slashes makes the folders), paste the contents of that file from this folder, and **Commit changes**.
 5. **Upload** `package.json`, `js/config.js` (with the public key), and the other updated files. **Publish** the latest `database.rules.json` in Firebase.
-   - If the file landed somewhere else first and you moved or renamed it into place, GitHub may never start the hourly schedule (the Actions tab shows "Daily brief" with 0 runs). Fix: open the file on GitHub, click the pencil, change anything (e.g. the cron minute), and commit.
 6. **Test it.** Turn on the daily brief in the app (iPhone: from the installed app). Then repo → **Actions → Daily brief → Run workflow**, tick **force**, type your player id (e.g. `jonny`), and run it. A notification should arrive within a minute. The run's log shows only counts ("1 sent…"), never names, because Actions logs in a public repo are public.
+7. **Set up the hourly trigger** (next section). GitHub's own schedule (`cron:` in the workflow) is best-effort: it can start very late or not at all, so don't rely on it alone.
+
+### Reliable hourly trigger (cron-job.org)
+A free timer service starts the workflow every hour, exactly the way the **Run workflow** button does. The workflow's own `cron:` stays as a backup; a device never gets two briefs in one day, whichever run reaches it first.
+
+1. **Make a GitHub token that can only start workflows in this repo.** GitHub → your avatar → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+   - Name: `tagops-brief-trigger`. Expiration: the longest offered (set a calendar reminder to renew it).
+   - Repository access: **Only select repositories** → this repo.
+   - Permissions → Repository permissions → **Actions: Read and write**. Leave everything else as No access.
+   - Generate, and copy the token (starts with `github_pat_`). It's shown once.
+2. **Create the timer.** Sign up at <https://cron-job.org> (free), then **Create cronjob**:
+   - URL: `https://api.github.com/repos/<your-username>/<repo>/actions/workflows/daily-brief.yml/dispatches`
+   - Schedule: every hour at minute **57** (Custom: minutes `57`, every hour, every day).
+   - **Advanced** tab:
+     - Request method: **POST**
+     - Headers: `Authorization` = `Bearer <your token>` · `Accept` = `application/vnd.github+json` · `X-GitHub-Api-Version` = `2022-11-28`
+     - Request body: `{"ref":"main"}`
+   - Save, then use **Test run**. It should answer **HTTP 204**, and a new run labeled **workflow_dispatch** appears on the Actions tab.
+3. Leave **force** unset (the default). Each run sends only to devices whose chosen hour is next, so briefs arrive a couple of minutes before the hour.
+
+If the token leaks, delete it in GitHub (step 1's page) and make a new one: it can only manage this repo's workflow runs (start, cancel, re-run, delete runs, turn workflows on or off). It can't change code, read your secrets, or touch Firebase.
 
 ## Game rules in the app
 
