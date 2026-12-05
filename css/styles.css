@@ -286,12 +286,12 @@ body.mode-it::after {
   font-style: normal; font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase;
   padding: 2px 6px; border-radius: 5px; margin-left: 6px; vertical-align: 2px; border: 1px solid var(--line-2); color: var(--muted);
 }
-.lb-name i.it { border-color: rgba(var(--red-rgb), 0.6); color: var(--red); }
+.lb-name i.it { border-color: rgba(var(--red-rgb), 0.8); color: var(--red); }
 .lb-time { font-size: 0.82rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .lb-time small { color: var(--dim); margin-left: 6px; }
 .lb-bar { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, 0.05); margin-top: 7px; overflow: hidden; }
 .lb-bar span { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.35), rgba(var(--accent-rgb), 0.85)); }
-.lb-row.live .lb-bar span { background: linear-gradient(90deg, rgba(var(--red-rgb), 0.4), var(--red)); }
+.lb-row.live .lb-bar span { background: linear-gradient(90deg, rgba(var(--red-rgb), 0.6), var(--red)); }
 .lb-row.live .lb-time { color: var(--red); }
 .lb-row.self .lb-name { font-weight: 600; }
 .lb-note { color: var(--dim); font-size: 0.78rem; margin: 10px 0 0; }
