@@ -314,8 +314,9 @@ body.mode-it::after {
   background: #3ee6c4; border: 2px solid #05070a;
   box-shadow: 0 0 0 3px var(--ring), 0 4px 14px rgba(0, 0, 0, 0.6);
 }
-.pin.it { background: #ff3d57; color: #fff; box-shadow: 0 0 0 3px var(--ring), 0 0 22px rgba(255, 61, 87, 0.6); }
+.pin.it { background: #c8243c; color: #fff; box-shadow: 0 0 0 3px var(--ring), 0 0 20px rgba(200, 36, 60, 0.55); }
 .pin.fresh { --ring: #3ee6c4; }
+.pin.it.fresh { --ring: #c8243c; } /* tagger, on schedule: ring matches the darker red fill */
 .pin.late { --ring: #ffb84d; }
 .pin.stale { --ring: #8b97a6; }
 .leaflet-container { font-family: var(--sans); background: #0b0f14 !important; }
