@@ -43,7 +43,7 @@ const IT = {
     "You can't tag anyone from the couch, {you}.",
     "Every hour you stay IT goes on your permanent record.",
     "Operation Pass-It-On is a go. Awaiting your move.",
-    "You could always call the cops again. Or you could, you know... just tag someone? 🫣",
+    "Reminder: You are IT. This is not a drill.",
   ],
   // Tagged within the last 24 hours.
   fresh: [
