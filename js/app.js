@@ -19,8 +19,9 @@ import { PLAYERS, RESPONSE_TIMEOUT_MIN, VAPID_PUBLIC_KEY, isConfigured } from ".
 import { briefState, buildBrief, localParts } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
-// Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = 21;
+// Format: yy.mm.nn, the year and month of the release plus a counter that starts at 01 each month
+// (26.12.01, 26.12.02, … then 27.01.01). Keep in sync with the ?v= numbers in index.html and privacy.html.
+const APP_VERSION = "26.12.01";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -49,6 +50,11 @@ const store = {
   get(k) { try { return localStorage.getItem(LS + k); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem(LS + k) : localStorage.setItem(LS + k, v); } catch {} },
 };
+// Which view the Tags card shows ("recent" list or "timeline"); remembered on this device.
+S.histTab = store.get("histTab") === "timeline" ? "timeline" : "recent";
+// Tag web focus: sel = the player tapped (null = everyone); mode = null (both directions),
+// "of" (who tagged them) or "by" (who they tagged).
+S.web = { sel: null, mode: null };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const now = () => (S.backend ? S.backend.now() : Date.now());
 const pad = (n) => String(n).padStart(2, "0");
@@ -199,6 +205,8 @@ const ops = {
 const isAdmin = () => S.meta?.admins?.[S.user?.uid] === true;
 // Admin switch (meta/settings/mapEnabled). On unless an admin turned it off.
 const mapEnabled = () => S.meta?.settings?.mapEnabled !== false;
+// Admin switch (meta/settings/webEnabled). On unless an admin turned it off.
+const webEnabled = () => S.meta?.settings?.webEnabled !== false;
 async function run(op) {
   if (S.busy) return;
   S.busy = true;
@@ -482,8 +490,14 @@ function renderMain() {
       <div class="stack">${hero}${pendingHTML(p)}${targets}</div>
       <div class="cols">
         <section class="card">
-          <div class="card-head"><h2>Recent tags</h2><span class="mono dim">Last 3</span></div>
-          <ul class="list">${historyHTML(d)}</ul>
+          <div class="card-head">
+            <h2>${S.histTab === "timeline" ? "Timeline" : "Recent tags"}</h2>
+            <div class="seg" role="tablist" aria-label="Tag history view">
+              <button type="button" role="tab" aria-selected="${S.histTab === "recent"}" data-act="hist-tab" data-tab="recent">Recent</button>
+              <button type="button" role="tab" aria-selected="${S.histTab === "timeline"}" data-act="hist-tab" data-tab="timeline">Timeline</button>
+            </div>
+          </div>
+          ${S.histTab === "timeline" ? '<div id="tl-slot"></div>' : `<ul class="list">${historyHTML(d)}</ul>`}
         </section>
         <section class="card">
           <div class="card-head"><h2>Leaderboard</h2><span class="mono dim">Total time IT</span></div>
@@ -509,9 +523,10 @@ function renderMain() {
         </p>
         <p class="lb-note">Check-ins arrive about every ${CHECKIN_HOURS} hours from players who turned on <b>Location</b> sharing. Only the latest one is kept.</p>
       </section>` : ""}
+      ${webEnabled() || isAdmin() ? webHTML(d) : ""}
       ${isAdmin() ? adminHTML(d, p) : ""}
       <footer class="foot">
-        <span>TAG//OPS v${APP_VERSION} · ${playerIds().length} agents · ${d.log.length} confirmed tags · <a class="foot-link" href="privacy.html">Privacy</a></span>
+        <span><span class="foot-ver">TAG//OPS v${APP_VERSION}</span><span class="foot-sep"> · </span>${playerIds().length} agents · ${d.log.length} total tags · <a class="foot-link" href="privacy.html">Privacy</a></span>
       </footer>
     </main>`;
 
@@ -519,6 +534,8 @@ function renderMain() {
     [...f.elements].forEach((el) => { const k = `${f.id}.${el.name}`; if (el.name && k in keepFields) el.value = keepFields[k]; }));
   document.querySelectorAll("#admin-console, #admin-console details").forEach((el, i) => { if (i < keepOpen.length) el.open = keepOpen[i] || (i === 0 && !!S.lastReset); });
   mountMap();
+  mountTimeline(d);
+  webApply();
   if (!S.pushSynced) { S.pushSynced = true; syncPush(); setTimeout(maybePromptBrief, 1500); }
 }
 
@@ -638,7 +655,11 @@ function updateMap() {
   const list = document.getElementById("loc-list");
   if (list) list.innerHTML = locListHTML(d);
   const adminBlock = document.getElementById("admin-map-block");
-  if (adminBlock) adminBlock.outerHTML = adminMapHTML(); // keep the stored check-in count current
+  if (adminBlock) { // keep the stored check-in count current, without closing the Check-ins section
+    const open = document.getElementById("admin-checkins")?.open;
+    adminBlock.outerHTML = adminMapHTML();
+    if (open) document.getElementById("admin-checkins").open = true;
+  }
   const L = window.L;
   if (!S.map || !L) return;
   const pts = [];
@@ -848,18 +869,29 @@ function adminHTML(d, p) {
     </details>`;
 }
 
+// An iOS-style on/off switch row for a player-facing feature (meta/settings/<key>).
+function switchRow(key, label, on, onText, offText) {
+  return `
+      <div class="switch-row">
+        <div class="switch-text"><b>${label}</b><small>${on ? onText : offText}</small></div>
+        <button type="button" class="switch" role="switch" aria-checked="${on}" aria-label="Show ${label} to players"
+          data-act="admin-switch" data-key="${key}" data-label="${label}"><span class="switch-knob"></span></button>
+      </div>`;
+}
 function adminMapHTML() {
-  const on = mapEnabled();
   const count = Object.values(S.locs).filter(Boolean).length;
   return `
     <div class="admin-block" id="admin-map-block">
-      <h3>Field map</h3>
-      <p>${on ? "<b>On</b>: visible to all players." : "<b>Off</b>: hidden from players (admins still see it). Check-ins are still recorded."}
-        ${count} stored check-in${count === 1 ? "" : "s"}.</p>
-      <div class="actions">
-        <button class="btn btn-sm ${on ? "" : "btn-primary"}" data-act="admin-map">${on ? "Turn map off" : "Turn map on"}</button>
-        ${count ? '<button class="btn btn-sm btn-ghost" data-act="admin-clear-locs">Clear all check-ins</button>' : ""}
-      </div>
+      <h3>Player features</h3>
+      ${switchRow("mapEnabled", "Field map", mapEnabled(), "Visible to all players.", "Hidden from players. Admins still see it, and check-ins are still recorded.")}
+      ${switchRow("webEnabled", "Tag web", webEnabled(), "Visible to all players.", "Hidden from players. Admins still see it.")}
+      <details class="admin-sub" id="admin-checkins">
+        <summary><span>Check-ins</span><span class="mono dim">${count} stored ▾</span></summary>
+        <p>Each sharing player's latest location. Clearing removes them all; players who are still sharing reappear at their next check-in.</p>
+        <div class="actions">
+          <button class="btn btn-sm btn-ghost" data-act="admin-clear-locs" ${count ? "" : "disabled"}>Clear all check-ins</button>
+        </div>
+      </details>
     </div>`;
 }
 
@@ -1038,6 +1070,527 @@ function historyHTML(d) {
         <span class="badge ${cls}">${txt}</span>
       </li>`;
   }).join("");
+}
+
+// ── Timeline (the Tags card's second tab) ────────────────────
+// A horizontal line through time. The latest tag sits in the middle with a pulsing dot; older tags
+// run off to the left, back to the "Tracking began" marker, and a dashed line keeps going past it
+// because the game was already underway when the app started tracking.
+// Spacing is time-based but compressed (square root), so a 5-day stint reads as longer than a
+// 2-hour one without leaving a screen of empty line.
+// The element is built once and moved into each re-render (like the map), so the scroll position
+// and selection survive live updates. Scrolling is hand-rolled: drag, momentum, and a rubber-band
+// stretch past either end that springs back.
+const TL = {
+  el: null, view: null, track: null, detail: null, sig: "", count: -1,
+  ev: [], xs: [], cur: 0, sel: 0, endX: 0,
+  w: 0, min: 0, max: 0, p: 0, v: 0, raf: 0, last: 0, tween: null,
+  drag: null, wheelRaw: null, wheelT: 0, justDragged: false,
+};
+const TL_LINE_Y = 76;     // px from the top of the view
+const TL_PRE = 170;       // where "Tracking began" sits: room for the dashed line before it
+const TL_PRE_RUN = 700;   // the dashed line also runs this far past the left end, so pulling past it still shows the line
+const tlGap = (ms) => Math.round(Math.min(340, 110 + 64 * Math.sqrt(Math.max(0, ms) / 864e5)));
+// "2d 4h" · "5h 12m" · "12m"
+function shortDur(ms) {
+  const m = Math.max(0, Math.floor(ms / 60000)), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m % 60}m` : `${Math.max(1, m)}m`;
+}
+const VIA = { accepted: "Accepted", audit: "Audit verified", conceded: "Conceded", admin: "Admin confirmed", manual: "Logged by admin" };
+
+function mountTimeline(d) {
+  const slot = document.getElementById("tl-slot");
+  if (!slot) return;
+  if (!TL.el) tlCreate();
+  slot.appendChild(TL.el);
+  const g = S.game;
+  const sig = [g.start.at, g.start.it, d.log.length, d.last?.at, d.last?.via, playerIds().map(name).join(",")].join("|");
+  const first = !TL.sig;
+  if (sig !== TL.sig) {
+    const newTag = !first && d.log.length !== TL.count;
+    const keepSel = TL.sel;
+    TL.sig = sig; TL.count = d.log.length;
+    tlBuild(d);
+    TL.sel = first || newTag ? TL.cur : Math.min(keepSel, TL.cur);
+    tlMarkSel();
+    tlMeasure();
+    if (first) tlSetP(TL.xs[TL.cur]);
+    else if (newTag) tlAnimateTo(TL.xs[TL.cur]); // a new tag just happened: glide to it
+    else tlSetP(Math.min(TL.max, Math.max(TL.min, TL.p)));
+  } else tlMeasure();
+  tlDetail();
+}
+
+function tlCreate() {
+  const el = document.createElement("div");
+  el.className = "timeline";
+  el.tabIndex = 0;
+  el.setAttribute("role", "group");
+  el.setAttribute("aria-label", "Game timeline. Left and right arrow keys move between tags.");
+  el.innerHTML = `
+    <div class="tl-view">
+      <div class="tl-track"></div>
+      <span class="tl-hint ${store.get("tlHinted") ? "gone" : ""}" aria-hidden="true">◂ Drag to look back</span>
+      <button type="button" class="tl-latest btn btn-sm" data-act="tl-latest" tabindex="-1">Latest →</button>
+    </div>
+    <div class="tl-detail" aria-live="polite"></div>`;
+  TL.el = el;
+  TL.view = el.querySelector(".tl-view");
+  TL.track = el.querySelector(".tl-track");
+  TL.detail = el.querySelector(".tl-detail");
+  const v = TL.view;
+
+  // ── Drag (mouse, pen, finger). Vertical swipes are left to the page (touch-action: pan-y). ──
+  v.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    tlStop();
+    TL.drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, p0: TL.p, decided: false, samples: [[e.timeStamp, e.clientX]] };
+  });
+  v.addEventListener("pointermove", (e) => {
+    const dr = TL.drag;
+    if (!dr || e.pointerId !== dr.id) return;
+    const dx = e.clientX - dr.x0, dy = e.clientY - dr.y0;
+    if (!dr.decided) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(dx)) { TL.drag = null; return; } // a vertical swipe: let the page scroll
+      dr.decided = true;
+      try { v.setPointerCapture(dr.id); } catch {}
+      TL.el.classList.add("dragging");
+      tlHideHint();
+    }
+    tlSetP(tlRubber(dr.p0 - dx));
+    dr.samples.push([e.timeStamp, e.clientX]);
+    while (dr.samples.length > 2 && e.timeStamp - dr.samples[0][0] > 100) dr.samples.shift();
+  });
+  const end = (e) => {
+    const dr = TL.drag;
+    if (!dr || e.pointerId !== dr.id) return;
+    TL.drag = null;
+    if (!dr.decided) return; // a plain tap: the click handler takes it
+    TL.el.classList.remove("dragging");
+    const [a, b] = [dr.samples[0], dr.samples[dr.samples.length - 1]];
+    const dt = b[0] - a[0];
+    TL.v = e.type === "pointerup" && dt > 0 && e.timeStamp - b[0] < 80 ? -(b[1] - a[1]) / dt : 0; // px per ms
+    TL.v = Math.max(-4, Math.min(4, TL.v));
+    TL.justDragged = true; setTimeout(() => { TL.justDragged = false; }, 0); // swallow the click a drag ends with
+    tlKick();
+  };
+  v.addEventListener("pointerup", end);
+  v.addEventListener("pointercancel", end);
+
+  // ── Trackpad / shift+wheel. The browser's own trackpad momentum feeds this, so the rubber band
+  //    stretches naturally and springs back once the events stop. ──
+  v.addEventListener("wheel", (e) => {
+    let dx = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.shiftKey ? e.deltaY : 0;
+    if (!dx) return; // plain vertical wheel: scroll the page as usual
+    e.preventDefault();
+    if (e.deltaMode === 1) dx *= 16;
+    tlStop();
+    tlHideHint();
+    if (TL.wheelRaw == null) TL.wheelRaw = TL.p;
+    TL.wheelRaw += dx;
+    // Keep the raw position from running far past an end, so reversing feels immediate.
+    TL.wheelRaw = Math.max(TL.min - TL.w, Math.min(TL.max + TL.w, TL.wheelRaw));
+    tlSetP(tlRubber(TL.wheelRaw));
+    clearTimeout(TL.wheelT);
+    TL.wheelT = setTimeout(() => { TL.wheelRaw = null; tlKick(); }, 140);
+  }, { passive: false });
+
+  // ── Keyboard: ←/→ step through tags, Home = tracking began, End = latest ──
+  el.addEventListener("keydown", (e) => {
+    const k = e.key, n = TL.ev.length;
+    const to = k === "ArrowLeft" ? TL.sel - 1 : k === "ArrowRight" ? TL.sel + 1 : k === "Home" ? 0 : k === "End" ? n - 1 : null;
+    if (to == null) return;
+    e.preventDefault();
+    tlSelect(Math.max(0, Math.min(n - 1, to)));
+  });
+
+  // Width changes (rotation, window resize): recompute the ends, keep the same spot centered.
+  if ("ResizeObserver" in window) new ResizeObserver(() => { if (TL.el.isConnected) tlMeasure(); }).observe(v);
+}
+
+function tlBuild(d) {
+  const g = S.game;
+  const ev = [{ kind: "start", at: g.start.at, it: g.start.it }, ...d.log.map((t) => ({ kind: "tag", ...t }))];
+  const xs = [TL_PRE];
+  for (let i = 1; i < ev.length; i++) xs.push(xs[i - 1] + tlGap(ev[i].at - ev[i - 1].at));
+  const cur = ev.length - 1, lastAt = ev[cur].at;
+  // The live stint's length depends on the view's width (set in tlMeasure), so "Now" stays on screen.
+  const endX = xs[cur] + 120;
+  Object.assign(TL, { ev, xs, cur, endX, liveGap: tlGap(now() - lastAt) });
+  const holder = (i) => (ev[i].kind === "start" ? ev[i].it : ev[i].to); // who was IT right after event i
+  const two = (ts) => {
+    const dt = new Date(ts);
+    return `${dt.toLocaleDateString([], { month: "short", day: "numeric" })}<br>${dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  };
+
+  let h = `
+    <div class="tl-pre" style="left:${-TL_PRE_RUN}px;width:${xs[0] + TL_PRE_RUN}px"></div>
+    <div class="tl-pre-note" style="left:${xs[0] - 124}px">Game already<br>underway</div>
+    <div class="tl-line" style="left:${xs[0]}px;width:${xs[cur] - xs[0]}px"></div>
+    <div class="tl-live" style="left:${xs[cur]}px"></div>
+    <div class="tl-now"></div>`;
+  // Stint labels: who held IT between two events, and for how long.
+  for (let i = 0; i < cur; i++) {
+    h += `<div class="tl-seg" style="left:${(xs[i] + xs[i + 1]) / 2}px"><b>${esc(initials(holder(i)))}</b> ${shortDur(ev[i + 1].at - ev[i].at)}</div>`;
+  }
+  h += `<div class="tl-seg live"><b>${esc(initials(holder(cur)))}</b> <span data-tl-since="${lastAt}">${shortDur(now() - lastAt)}</span></div>`;
+  // Markers.
+  ev.forEach((e, i) => {
+    const cls = `tl-ev ${e.kind === "start" ? "tl-start" : ""} ${i === cur ? "current" : ""}`;
+    const label = e.kind === "start"
+      ? `Tracking began, ${fmtWhen(e.at)}. ${name(e.it)} was IT.`
+      : `${name(e.from)} tagged ${name(e.to)}, ${fmtWhen(e.at)}`;
+    const body = e.kind === "start"
+      ? `<span class="tl-flag">Tracking<br>began</span><span class="tl-dot"></span>
+         <span class="tl-who"><span class="avatar xs">${esc(initials(e.it))}</span></span>`
+      : `<span class="tl-dot"></span>
+         <span class="tl-who"><span class="avatar xs">${esc(initials(e.from))}</span>${ARROW}<span class="avatar xs hot">${esc(initials(e.to))}</span></span>`;
+    h += `<button type="button" class="${cls}" data-act="tl-sel" data-i="${i}" tabindex="-1" style="left:${xs[i]}px" aria-label="${esc(label)}">
+      ${body}<span class="tl-date">${two(e.at)}</span></button>`;
+  });
+  TL.track.innerHTML = h;
+}
+
+// Scroll limits. p is the timeline position shown at the middle of the view. The far left stops
+// with the dashed line's end at the left edge; the far right with "Now" at the right edge. The
+// latest tag can always reach the middle, even when the whole timeline is short.
+function tlMeasure() {
+  const w = TL.view.clientWidth;
+  if (!w) return;
+  TL.w = w;
+  const c = TL.xs[TL.cur] ?? 0;
+  // Live stint: as long as its time calls for, but short enough that "Now" fits beside the centered latest tag.
+  const len = Math.max(80, Math.min(TL.liveGap || 120, w / 2 - 78));
+  TL.endX = c + len;
+  const q = (sel) => TL.track.querySelector(sel);
+  if (q(".tl-live")) {
+    q(".tl-live").style.width = `${len}px`;
+    q(".tl-now").style.left = `${TL.endX}px`; q(".tl-now").textContent = "Now";
+    q(".tl-seg.live").style.left = `${c + len / 2}px`;
+    TL.track.style.width = `${TL.endX + 60}px`;
+  }
+  TL.min = Math.min(c, w / 2 - 16);
+  TL.max = Math.max(c, TL.endX + 44 - w / 2);
+  if (!TL.raf && !TL.drag) tlSetP(Math.min(TL.max, Math.max(TL.min, TL.p)));
+}
+function tlSetP(p) {
+  TL.p = p;
+  TL.track.style.transform = `translate3d(${(TL.w / 2 - p).toFixed(1)}px,0,0)`;
+  TL.el.classList.toggle("away", Math.abs(p - (TL.xs[TL.cur] ?? p)) > 60);
+}
+// Past an end, movement meets growing resistance (the iOS rubber-band curve).
+function tlRubber(raw) {
+  const band = (over) => (1 - 1 / ((over * 0.55) / TL.w + 1)) * TL.w;
+  if (raw < TL.min) return TL.min - band(TL.min - raw);
+  if (raw > TL.max) return TL.max + band(raw - TL.max);
+  return raw;
+}
+function tlStop() { cancelAnimationFrame(TL.raf); TL.raf = 0; TL.v = 0; TL.tween = null; }
+function tlKick() { if (!TL.raf) { TL.last = performance.now(); TL.raf = requestAnimationFrame(tlStep); } }
+// One animation frame: a glide to a chosen tag, momentum with friction, or a spring back into range.
+function tlStep(t) {
+  const dt = Math.min(32, t - TL.last); TL.last = t;
+  let p = TL.p, more = true;
+  if (TL.tween) {
+    const tw = TL.tween, k = Math.min(1, (t - tw.t0) / tw.ms), e = 1 - Math.pow(1 - k, 3); // ease-out
+    p = tw.from + (tw.to - tw.from) * e;
+    if (k >= 1) { TL.tween = null; more = false; }
+  } else {
+    const over = p < TL.min ? p - TL.min : p > TL.max ? p - TL.max : 0;
+    if (over) {
+      // Damped spring pulling back to the end (stiff enough to feel elastic, damped so it settles).
+      const K = 0.0004, C = 0.045;
+      TL.v += (-K * over - C * TL.v) * dt;
+      p += TL.v * dt;
+      const now2 = p < TL.min ? p - TL.min : p > TL.max ? p - TL.max : 0;
+      if (Math.sign(now2) !== Math.sign(over) || (Math.abs(now2) < 0.4 && Math.abs(TL.v) < 0.02)) {
+        p = over < 0 ? TL.min : TL.max; TL.v = 0; more = false;
+      }
+    } else {
+      TL.v *= Math.exp(-dt / 325); // friction
+      p += TL.v * dt;
+      if (Math.abs(TL.v) < 0.01) { TL.v = 0; more = p < TL.min || p > TL.max; }
+    }
+  }
+  tlSetP(p);
+  TL.raf = more ? requestAnimationFrame(tlStep) : 0;
+}
+function tlAnimateTo(x) {
+  tlStop();
+  if (Math.abs(x - TL.p) < 0.5) { tlSetP(x); return; }
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduce) { tlSetP(x); return; }
+  TL.tween = { from: TL.p, to: x, t0: performance.now(), ms: Math.min(650, 260 + Math.abs(x - TL.p) * 0.4) };
+  tlKick();
+}
+function tlHideHint() {
+  const hint = TL.el.querySelector(".tl-hint");
+  if (hint && !hint.classList.contains("gone")) { hint.classList.add("gone"); store.set("tlHinted", "1"); }
+}
+
+function tlSelect(i) {
+  if (!TL.ev[i]) return;
+  TL.sel = i;
+  tlMarkSel();
+  tlDetail();
+  tlAnimateTo(TL.xs[i]);
+}
+function tlMarkSel() {
+  TL.track.querySelectorAll(".tl-ev").forEach((b) => b.classList.toggle("sel", +b.dataset.i === TL.sel));
+}
+
+// The panel under the line: what happened at the selected point.
+function tlDetail() {
+  const i = TL.sel, e = TL.ev[i];
+  if (!e) { TL.detail.innerHTML = ""; return; }
+  const live = (since) => `<span data-tl-since="${since}">${shortDur(now() - since)}</span>`;
+  const next = TL.ev[i + 1];
+  let h;
+  if (e.kind === "start") {
+    h = `<div class="tl-d-head"><span class="eyebrow">Tracking began</span><span class="mono dim">${esc(fmtWhen(e.at))}</span></div>
+      <p><b>${esc(name(e.it))}</b> was IT when the app started keeping score. The game was already underway, so earlier tags weren't recorded.</p>
+      <p class="tl-d-meta">${next
+        ? `${esc(name(e.it))} held it for at least ${shortDur(next.at - e.at)} after that.`
+        : `${esc(name(e.it))} is still IT: ${live(e.at)} since tracking began.`}</p>`;
+  } else {
+    const prev = TL.ev[i - 1];
+    const held = e.at - prev.at;
+    const votes = e.votes ? Object.values(e.votes) : [];
+    const yes = votes.filter((v) => v === true).length, no = votes.filter((v) => v === false).length;
+    h = `<div class="tl-d-head"><span class="eyebrow">${i === TL.cur ? "Latest tag" : `Tag ${i} of ${TL.cur}`}</span><span class="mono dim">${esc(fmtWhen(e.at))}</span></div>
+      <p><b>${esc(name(e.from))}</b> tagged <b>${esc(name(e.to))}</b>
+        <span class="badge ${e.via && e.via !== "accepted" ? "badge-audit" : ""}">${VIA[e.via] || "Confirmed"}${votes.length ? ` · ${yes}–${no} vote` : ""}</span></p>
+      <p class="tl-d-meta">${esc(name(e.from))} had been IT for ${prev.kind === "start" ? "at least " : ""}${shortDur(held)}.
+        ${next ? `${esc(name(e.to))} held it for ${shortDur(next.at - e.at)}.` : `${esc(name(e.to))} has been IT for ${live(e.at)}.`}</p>`;
+  }
+  TL.detail.innerHTML = h;
+}
+
+// ── Tag web: who has tagged whom ─────────────────────────────
+// Each player owns a slice of the ring (an arc), with their badge just outside it. Every confirmed
+// tag is one thread, all the same width, running from the tagger's arc to the tagged player's arc
+// and colored from the tagger's dark red to the tagged player's teal. More tags between two players
+// means more threads, so busy rivalries read as thick bundles.
+//
+// Layout, per player: the threads to each partner form a group, and groups are ordered around the
+// arc by where that partner sits on the ring, so bundles fan out without crossing. Within a group,
+// outgoing threads come first and incoming second; the partner's arc lists the same group in
+// reverse, which keeps the threads of a bundle parallel. One spacing is used everywhere (the
+// tightest any player needs), so every thread looks alike. Counts stay hidden until a player is tapped.
+// Only tags confirmed since tracking began are included.
+const WEB = { C: 200, R: 168, RA: 138, RT: 133 }; // SVG units: center, badge ring, arc, thread anchors
+const WEB_RED = "#c8243c", WEB_TEAL = "#3ee6c4";
+
+function webLayout(d) {
+  const ids = playerIds(), n = ids.length, TAU = 2 * Math.PI;
+  const idx = Object.fromEntries(ids.map((id, i) => [id, i]));
+  const ang = Object.fromEntries(ids.map((id, i) => [id, -Math.PI / 2 + (TAU * i) / n]));
+  const gap = Math.min(0.2, (TAU / n) * 0.18);         // empty space between neighboring arcs
+  const span = TAU / n - gap;                          // each player's arc
+  const pad = Math.min(0.05, span * 0.08);             // keep threads off the arc's ends
+
+  // One thread per tag, bundled by unordered pair. Bundle order: lower roster index → higher first.
+  const tags = d.log.filter((t) => t.from in idx && t.to in idx && t.from !== t.to);
+  const pairs = new Map();
+  for (const t of tags) {
+    const [a, b] = idx[t.from] < idx[t.to] ? [t.from, t.to] : [t.to, t.from];
+    const k = `${a}|${b}`;
+    if (!pairs.has(k)) pairs.set(k, { a, b, ab: [], ba: [] });
+    pairs.get(k)[t.from === a ? "ab" : "ba"].push({ from: t.from, to: t.to });
+  }
+
+  // Each player's groups (one per partner), ordered around their arc.
+  const groups = Object.fromEntries(ids.map((id) => [id, []]));
+  for (const p of pairs.values()) {
+    const list = [...p.ab, ...p.ba];                  // at a: a's outgoing, then incoming
+    groups[p.a].push({ partner: p.b, list });
+    groups[p.b].push({ partner: p.a, list: [...list].reverse() }); // at b: b's outgoing, then incoming
+  }
+  const rel = (p, q) => ((ang[q] - ang[p]) % TAU + TAU) % TAU; // how far clockwise q is from p
+  for (const id of ids) groups[id].sort((g1, g2) => rel(id, g2.partner) - rel(id, g1.partner));
+
+  // One spacing for every thread: the tightest any player needs, capped so sparse webs stay neat.
+  const GROUP_GAP = 1.4; // extra space between bundles, in thread spacings
+  let step = 0.06;
+  for (const id of ids) {
+    const ends = groups[id].reduce((a, g) => a + g.list.length, 0);
+    if (ends) step = Math.min(step, (span - 2 * pad) / (ends + GROUP_GAP * (groups[id].length - 1)));
+  }
+  const width = Math.max(0.8, Math.min(2.2, step * WEB.RT * 0.55));
+
+  // Assign each thread its two attach angles, centering each player's block on their arc.
+  const ends = new Map(); // thread object → { [player]: angle }
+  for (const id of ids) {
+    const total = groups[id].reduce((a, g) => a + g.list.length, 0);
+    if (!total) continue;
+    const used = step * (total - 1 + GROUP_GAP * (groups[id].length - 1));
+    let a = ang[id] - used / 2;
+    groups[id].forEach((g, gi) => {
+      if (gi) a += step * GROUP_GAP;
+      g.list.forEach((th, k) => {
+        if (k) a += step;
+        if (!ends.has(th)) ends.set(th, {});
+        ends.get(th)[id] = a;
+      });
+      a += step;
+    });
+    // (the loop above advances one step past the last thread; harmless)
+  }
+
+  const { C, RT } = WEB;
+  const pt = (a, r) => [C + r * Math.cos(a), C + r * Math.sin(a)];
+  const threads = [];
+  for (const [th, e] of ends) {
+    const p0 = pt(e[th.from], RT), p2 = pt(e[th.to], RT);
+    // Bend toward the center: neighbors curve deeply, opposite players run nearly straight.
+    const c = [C + ((p0[0] + p2[0]) / 2 - C) * 0.45, C + ((p0[1] + p2[1]) / 2 - C) * 0.45];
+    threads.push({ ...th, p0, c, p2 });
+  }
+  // Directed bundles (A→B), for gradients and count labels.
+  const bundles = new Map();
+  for (const t of threads) {
+    const k = `${t.from}>${t.to}`;
+    if (!bundles.has(k)) bundles.set(k, { from: t.from, to: t.to, list: [] });
+    bundles.get(k).list.push(t);
+  }
+  [...bundles.values()].forEach((b, i) => {
+    b.i = i;
+    const avg = (get) => b.list.reduce((s, t) => s + get(t), 0) / b.list.length;
+    b.p0 = [avg((t) => t.p0[0]), avg((t) => t.p0[1])];
+    b.p2 = [avg((t) => t.p2[0]), avg((t) => t.p2[1])];
+    const m = b.list[Math.floor(b.list.length / 2)]; // label sits on the middle thread
+    b.mid = [0.25 * m.p0[0] + 0.5 * m.c[0] + 0.25 * m.p2[0], 0.25 * m.p0[1] + 0.5 * m.c[1] + 0.25 * m.p2[1]];
+  });
+  return { ids, ang, span, threads, bundles: [...bundles.values()], width, total: tags.length };
+}
+
+function webHTML(d) {
+  const { ids, ang, span, bundles, width } = webLayout(d);
+  const { C, R, RA } = WEB, f = (v) => v.toFixed(1);
+  const pt = (a, r) => [C + r * Math.cos(a), C + r * Math.sin(a)];
+  const grads = bundles.map((b) => `
+    <linearGradient id="wg-${b.i}" gradientUnits="userSpaceOnUse" x1="${f(b.p0[0])}" y1="${f(b.p0[1])}" x2="${f(b.p2[0])}" y2="${f(b.p2[1])}">
+      <stop offset="0" stop-color="${WEB_RED}"/><stop offset="1" stop-color="${WEB_TEAL}"/>
+    </linearGradient>`).join("");
+  const paths = bundles.flatMap((b) => b.list.map((t) => `<path class="web-th" data-from="${b.from}" data-to="${b.to}" stroke="url(#wg-${b.i})"
+      d="M${f(t.p0[0])} ${f(t.p0[1])}Q${f(t.c[0])} ${f(t.c[1])} ${f(t.p2[0])} ${f(t.p2[1])}"/>`)).join("");
+  const nums = bundles.map((b) => {
+    const w = String(b.list.length).length > 1 ? 24 : 18;
+    return `<g class="web-num" data-from="${b.from}" data-to="${b.to}" data-x="${f(b.mid[0])}" data-y="${f(b.mid[1])}" transform="translate(${f(b.mid[0])} ${f(b.mid[1])})">
+      <rect x="${-w / 2}" y="-8.5" width="${w}" height="17" rx="8.5"/><text>${b.list.length}</text></g>`;
+  }).join("");
+  // Each player's slice of the ring. Also tappable, as a larger target than the badge.
+  const arcs = ids.map((id) => {
+    const a0 = ang[id] - span / 2, a1 = ang[id] + span / 2, [x0, y0] = pt(a0, RA), [x1, y1] = pt(a1, RA);
+    return `<path class="web-arc" data-act="web-sel" data-id="${esc(id)}" d="M${f(x0)} ${f(y0)}A${RA} ${RA} 0 0 1 ${f(x1)} ${f(y1)}"/>`;
+  }).join("");
+  const badges = ids.map((id) => {
+    const [x, y] = pt(ang[id], R);
+    const tagged = d.log.filter((t) => t.from === id && t.to !== id).length;
+    const got = d.log.filter((t) => t.to === id && t.from !== id).length;
+    return `<button type="button" class="avatar web-badge" data-act="web-sel" data-id="${esc(id)}" aria-pressed="false"
+      style="left:${f((x / (2 * C)) * 100)}%;top:${f((y / (2 * C)) * 100)}%" title="${esc(name(id))}"
+      aria-label="${esc(name(id))}: tagged others ${tagged} time${tagged === 1 ? "" : "s"}, tagged by others ${got} time${got === 1 ? "" : "s"}">${esc(initials(id))}</button>`;
+  }).join("");
+  return `
+      <section class="card web-card" id="web">
+        <div class="card-head">
+          <h2>Tag web${webEnabled() ? "" : ' <span class="badge badge-audit" title="Turned off in the Command console. Players can&#39;t see the Tag web.">Hidden from players</span>'}</h2>
+          <span class="mono dim web-note">Tap a player</span>
+          <button type="button" class="btn btn-sm web-reset" data-act="web-reset" hidden>Reset</button>
+        </div>
+        <div class="web-controls" hidden>
+          <div class="seg web-seg" role="group" aria-label="Which direction to show">
+            <button type="button" data-act="web-mode" data-mode="of" aria-pressed="false">Who tagged <b class="web-n"></b></button>
+            <span class="seg-div" aria-hidden="true"></span>
+            <button type="button" data-act="web-mode" data-mode="by" aria-pressed="false">Who <b class="web-n"></b> tagged</button>
+          </div>
+        </div>
+        <div class="web-map">
+          <svg class="web-svg" viewBox="0 0 ${2 * C} ${2 * C}">
+            <defs>
+              <filter id="web-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="${2 * C}" height="${2 * C}">
+                <feGaussianBlur stdDeviation="2.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+              </filter>${grads}
+            </defs>
+            <g class="web-arcs">${arcs}</g>
+            <g class="web-threads" style="stroke-width:${f(width)}">${paths}</g>
+            <g class="web-lit" filter="url(#web-glow)" style="stroke-width:${f(width)}"></g>
+            <g class="web-nums" aria-hidden="true">${nums}</g>
+          </svg>
+          ${badges}
+          <div class="web-empty" hidden><b>No tags to display</b><small></small></div>
+        </div>
+        <div class="web-legend" aria-hidden="true">
+          <span class="web-key"></span><span>Tagger → tagged</span><span class="web-dotsep">·</span><span>One thread per tag</span>
+        </div>
+        <p class="sr-only" aria-live="polite" id="web-status"></p>
+      </section>`;
+}
+
+// Applies the current focus (S.web) to the web without rebuilding it, so changes animate.
+function webApply() {
+  const root = document.getElementById("web");
+  if (!root) return;
+  const { sel, mode } = S.web;
+  const shows = (f, t) => (mode === "by" ? f === sel : mode === "of" ? t === sel : f === sel || t === sel);
+  const first = sel ? name(sel).split(" ")[0] : "";
+  const partners = new Set();
+  let shown = 0;
+
+  // Focused threads move into the glowing group (drawn on top); the rest gray out.
+  const base = root.querySelector(".web-threads"), lit = root.querySelector(".web-lit");
+  root.querySelectorAll(".web-th").forEach((p) => {
+    const on = !!sel && shows(p.dataset.from, p.dataset.to);
+    p.classList.toggle("dim", !!sel && !on);
+    const home = on ? lit : base;
+    if (p.parentNode !== home) home.appendChild(p);
+    if (on) { shown++; partners.add(p.dataset.from); partners.add(p.dataset.to); }
+  });
+
+  // Counts for the focused bundles, nudged apart if two would overlap.
+  const nums = [...root.querySelectorAll(".web-num")];
+  const live = nums.filter((g) => !!sel && shows(g.dataset.from, g.dataset.to));
+  nums.forEach((g) => g.classList.toggle("show", live.includes(g)));
+  const P = live.map((g) => [+g.dataset.x, +g.dataset.y]);
+  for (let it = 0; it < 40; it++) {
+    for (let a = 0; a < P.length; a++) for (let b = a + 1; b < P.length; b++) {
+      const dx = P[b][0] - P[a][0], dy = P[b][1] - P[a][1], dist = Math.hypot(dx, dy) || 0.01, min = 24;
+      if (dist < min) { const push = (min - dist) / 2, ux = dx / dist, uy = dy / dist; P[a][0] -= ux * push; P[a][1] -= uy * push; P[b][0] += ux * push; P[b][1] += uy * push; }
+    }
+  }
+  live.forEach((g, k) => g.setAttribute("transform", `translate(${P[k][0].toFixed(1)} ${P[k][1].toFixed(1)})`));
+
+  root.querySelectorAll(".web-badge, .web-arc").forEach((b) => {
+    const id = b.dataset.id;
+    b.classList.toggle("sel", id === sel);
+    b.classList.toggle("dim", !!sel && id !== sel && !partners.has(id));
+    if (b.matches(".web-badge")) b.setAttribute("aria-pressed", String(id === sel));
+  });
+
+  root.querySelector(".web-controls").hidden = !sel;
+  root.querySelector(".web-reset").hidden = !sel;
+  root.querySelector(".web-note").hidden = !!sel;
+  root.querySelectorAll(".web-n").forEach((n) => { n.textContent = first; });
+  root.querySelectorAll("[data-act=web-mode]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+
+  // Nothing to show: no tags at all yet, or none involving the focused player (in this direction).
+  const anyThreads = root.querySelectorAll(".web-th").length > 0;
+  const empty = root.querySelector(".web-empty");
+  let why = "";
+  if (!anyThreads) why = "Threads appear here once tags are confirmed.";
+  else if (sel && !shown) {
+    why = mode === "by" ? `${first} hasn't tagged anyone yet.`
+      : mode === "of" ? `Nobody has tagged ${first} yet.`
+      : `${first} hasn't tagged anyone or been tagged yet.`;
+  }
+  empty.hidden = !why;
+  empty.querySelector("small").textContent = why;
+  root.classList.toggle("focused", !!sel);
+  root.querySelector("#web-status").textContent = sel
+    ? (why ? `No tags to display. ${why}` : `Showing ${mode === "by" ? `who ${first} tagged` : mode === "of" ? `who tagged ${first}` : `all tags involving ${first}`}.`)
+    : "";
 }
 
 function leaderboardHTML(d) {
@@ -1389,14 +1942,31 @@ document.addEventListener("click", (e) => {
       navigator.clipboard.writeText(txt).then(() => toast("Copied."), () => toast("Couldn't copy. Select the text manually."));
       break;
     }
+    case "hist-tab":
+      if (S.histTab !== el.dataset.tab) { S.histTab = el.dataset.tab; store.set("histTab", S.histTab); render(); }
+      break;
+    case "tl-sel": if (!TL.justDragged) tlSelect(+el.dataset.i); break;
+    case "tl-latest": tlSelect(TL.cur); break;
+    case "web-sel": {
+      const id = el.dataset.id;
+      S.web = S.web.sel === id ? { sel: null, mode: null } : { sel: id, mode: null }; // tap again to clear
+      webApply();
+      break;
+    }
+    case "web-mode": S.web.mode = S.web.mode === el.dataset.mode ? null : el.dataset.mode; webApply(); break;
+    case "web-reset": S.web = { sel: null, mode: null }; webApply(); break;
     case "fit-map": clearTimeout(S.fitTimer); Object.values(S.markers).forEach((x) => x.closeTooltip()); fitMap(); break;
     case "loc-focus": focusPlayer(el.dataset.id); break;
-    case "admin-map": {
-      const turnOn = !mapEnabled();
-      if (!confirm(turnOn ? "Turn the Field map on for everyone?" : "Hide the Field map from players? Admins still see it, and check-ins keep coming in.")) break;
-      S.backend.setSetting("mapEnabled", turnOn)
-        .then(() => toast(turnOn ? "Field map is on." : "Field map is off."))
-        .catch((err) => toast(`Couldn't change the setting (${err.code || err.message}).`));
+    case "admin-switch": {
+      if (el.disabled) break;
+      const key = el.dataset.key, label = el.dataset.label;
+      const turnOn = el.getAttribute("aria-checked") !== "true";
+      el.setAttribute("aria-checked", String(turnOn)); // flip right away; the saved setting re-renders it
+      el.disabled = true;
+      S.backend.setSetting(key, turnOn)
+        .then(() => toast(turnOn ? `${label} is on for everyone.` : `${label} is hidden from players.`))
+        .catch((err) => { el.setAttribute("aria-checked", String(!turnOn)); toast(`Couldn't change the setting (${err.code || err.message}).`); })
+        .finally(() => { el.disabled = false; });
       break;
     }
     case "admin-clear-locs":
@@ -1446,6 +2016,8 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "start-form") { e.preventDefault(); submitStart(e.target); }
 });
 document.addEventListener("keydown", (e) => {
+  // Escape also clears the Tag web focus (when no dialog or menu is open).
+  if (e.key === "Escape" && S.web.sel && !S.menu && !$modal.innerHTML.trim()) { S.web = { sel: null, mode: null }; webApply(); }
   // Check-in list rows act like buttons for keyboard users too.
   if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[data-act="loc-focus"]')) { e.preventDefault(); focusPlayer(e.target.dataset.id); return; }
   if (S.menu) {
@@ -1484,6 +2056,7 @@ function tick() {
   // Refresh check-in ages and colors once a minute (they only change at minute granularity).
   if (!S.lastLocRefresh || Date.now() - S.lastLocRefresh > 60000) { S.lastLocRefresh = Date.now(); updateMap(); }
   document.querySelectorAll("[data-countdown]").forEach((el) => { el.textContent = countdown(+el.dataset.countdown); });
+  document.querySelectorAll("[data-tl-since]").forEach((el) => { el.textContent = shortDur(now() - +el.dataset.tlSince); });
 
   // Any open client can push an unanswered tag into audit once the response window passes.
   const p = S.game.pending;

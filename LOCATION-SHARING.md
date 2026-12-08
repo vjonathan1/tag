@@ -45,7 +45,7 @@ The database rules accept the write only if `k` matches that player's key. `{".s
 
 **Before you start**
 1. Publish the latest `database.rules.json` in Firebase (Realtime Database → Rules → paste → **Publish**). Check-ins are rejected without it.
-2. Upload the updated site files to GitHub and confirm the app footer shows the latest version (**v13** or later).
+2. Upload the updated site files to GitHub and confirm the app footer shows the latest version (**v13** or later; versions now look like **v26.12.01**).
 3. On the iPad, open the site, sign in, and tap your name (top right), then **Location**, then **Turn on sharing**.
 4. Tap **Check in now** and allow location. If you appear on the Field map, the server side works. Keep this screen open; you'll copy two things from it.
 
