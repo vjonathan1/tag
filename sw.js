@@ -12,15 +12,58 @@ const SHELL = [
 self.addEventListener("push", (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { body: e.data?.text() }; }
-  e.waitUntil(self.registration.showNotification(d.title || "TAG//OPS", {
-    body: d.body || "Open TAG//OPS for today's briefing.",
-    icon: "icons/icon-192.png",
-    badge: "icons/icon-192.png",
-    tag: d.tag || "daily-brief", // a newer brief replaces an unread older one…
-    renotify: true,              // …but still buzzes, instead of silently swapping the text
-    data: { url: d.url || "./" },
-  }));
+  e.waitUntil(showBrief(d, { tag: d.tag || "daily-brief", renotify: true, data: { url: d.url || "./" } }));
+  // tag: a newer brief replaces an unread older one… renotify: …but still buzzes, instead of silently swapping the text
 });
+
+// The in-app "Preview" asks this worker to show the preview, so it gets the same picture as the real brief.
+self.addEventListener("message", (e) => {
+  if (e.data?.type !== "preview-brief") return;
+  const reply = e.ports?.[0];
+  e.waitUntil(showBrief(e.data.brief, { tag: "brief-preview" })
+    .then(() => reply?.postMessage({ ok: true }), (err) => reply?.postMessage({ ok: false, error: String(err) })));
+});
+
+async function showBrief(d, extra) {
+  return self.registration.showNotification(d.title || "TAG//OPS", {
+    body: d.body || "Open TAG//OPS for today's briefing.",
+    icon: (d.it && (await tagBadge(d.it).catch(() => null))) || "icons/icon-192.png",
+    badge: "icons/icon-192.png",
+    ...extra,
+  });
+}
+
+// The notification's large picture (right side on Android): the tagger's initials on a red-outlined
+// tile, like the IT avatar in the app's check-in list. Drawn here on the phone, so no image with
+// anyone's initials is ever published. iPhones always show the app icon instead.
+async function tagBadge(initials) {
+  if (typeof OffscreenCanvas === "undefined") return null;
+  const S = 192, c = new OffscreenCanvas(S, S), g = c.getContext("2d");
+  const tile = (inset, r) => {
+    g.beginPath();
+    if (g.roundRect) g.roundRect(inset, inset, S - 2 * inset, S - 2 * inset, r);
+    else g.rect(inset, inset, S - 2 * inset, S - 2 * inset); // older browsers: square corners
+  };
+  // Dark tile with a faint diagonal sheen (the app's avatar background on its near-black page).
+  tile(0, 48);
+  g.fillStyle = "#0b0f14"; g.fill();
+  const sheen = g.createLinearGradient(0, 0, S, S);
+  sheen.addColorStop(0, "rgba(255,255,255,0.10)"); sheen.addColorStop(1, "rgba(255,255,255,0.02)");
+  g.fillStyle = sheen; g.fill();
+  // Red outline, then red initials.
+  tile(5, 43);
+  g.lineWidth = 10; g.strokeStyle = "rgba(255,61,87,0.75)"; g.stroke();
+  const text = String(initials).slice(0, 2).toUpperCase();
+  g.fillStyle = "#ff3d57"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.font = `700 ${text.length > 1 ? 74 : 92}px system-ui, Roboto, "Segoe UI", sans-serif`;
+  g.fillText(text, S / 2, S / 2 + 4);
+  const blob = await c.convertToBlob({ type: "image/png" });
+  return await new Promise((ok, fail) => {
+    const fr = new FileReader();
+    fr.onload = () => ok(fr.result); fr.onerror = () => fail(fr.error);
+    fr.readAsDataURL(blob); // service workers can't make blob: URLs, but notifications accept data: URLs
+  });
+}
 
 // Tapping the notification opens the app (or brings an open copy to the front).
 self.addEventListener("notificationclick", (e) => {

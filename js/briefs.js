@@ -188,6 +188,13 @@ function deal(pid, date, n) {
   return order[k];
 }
 
+// "Rece Stewart" → "RS"; one word → its first two letters ("Rece" → "RE"). Same rule as the app's avatars.
+export function initialsOf(fullName) {
+  const words = String(fullName || "").trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return "?";
+  return (words.length > 1 ? words.map((w) => w[0]).join("") : words[0]).slice(0, 2).toUpperCase();
+}
+
 // Builds one player's notification for one day.
 //   pid    the reader              state  from briefState()
 //   names  { id: "Full Name" }     date   the reader's local date "YYYY-MM-DD"     now  current time (ms)
@@ -210,7 +217,8 @@ export function buildBrief({ pid, state, names, date, now }) {
   const vars = { it: first(state.it), by: first(state.by), you: first(pid), rand, dur: span(ms), day: days + 1 };
   const body = pool[i].replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
   const title = isIt ? `You're IT · Day ${days + 1}` : `${vars.it} is IT`;
-  return { title, body };
+  // `it`: the tagger's initials, drawn as the notification's picture on Android (see sw.js).
+  return { title, body, it: initialsOf(names?.[state.it] || state.it) };
 }
 
 // For a quick look at every prompt: node tools/send-briefs.mjs --preview

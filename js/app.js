@@ -20,7 +20,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
 // Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = 19;
+const APP_VERSION = 20;
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -1220,7 +1220,15 @@ async function previewBrief() {
   }
   const opts = { body: b.body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "brief-preview" };
   const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
-  if (reg) await reg.showNotification(b.title, opts); else new Notification(b.title, opts);
+  // Let the service worker show it, so the preview gets the same tagger badge picture as the real brief.
+  // If the worker is an older copy that doesn't answer, show a plain preview instead.
+  const viaWorker = reg?.active && await new Promise((ok) => {
+    const ch = new MessageChannel();
+    const t = setTimeout(() => ok(false), 1500);
+    ch.port1.onmessage = (e) => { clearTimeout(t); ok(!!e.data?.ok); };
+    reg.active.postMessage({ type: "preview-brief", brief: b }, [ch.port2]);
+  });
+  if (!viaWorker) { if (reg) await reg.showNotification(b.title, opts); else new Notification(b.title, opts); }
   S.pushMsg = "✓ Preview sent. If nothing appeared, check that notifications are allowed and Focus / Do Not Disturb is off.";
 }
 
