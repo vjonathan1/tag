@@ -21,7 +21,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 // Shown in the footer so you can check which version a device is running.
 // Format: yy.mm.nn, the year and month of the release plus a counter that starts at 01 each month
 // (26.12.01, 26.12.02, … then 27.01.01). Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = "26.12.02";
+const APP_VERSION = "26.12.03";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -1480,18 +1480,27 @@ function webHTML(d) {
     return `<g class="web-num" data-from="${b.from}" data-to="${b.to}" data-x="${f(b.mid[0])}" data-y="${f(b.mid[1])}" transform="translate(${f(b.mid[0])} ${f(b.mid[1])})">
       <rect x="${-w / 2}" y="-8.5" width="${w}" height="17" rx="8.5"/><text>${b.list.length}</text></g>`;
   }).join("");
-  // Each player's slice of the ring. Also tappable, as a larger target than the badge.
-  const arcs = ids.map((id) => {
-    const a0 = ang[id] - span / 2, a1 = ang[id] + span / 2, [x0, y0] = pt(a0, RA), [x1, y1] = pt(a1, RA);
-    return `<path class="web-arc" data-act="web-sel" data-id="${esc(id)}" d="M${f(x0)} ${f(y0)}A${RA} ${RA} 0 0 1 ${f(x1)} ${f(y1)}"/>`;
-  }).join("");
-  const badges = ids.map((id) => {
-    const [x, y] = pt(ang[id], R);
+  // Each player: their inner arc (threads start just inside it), a thin outer arc of the same angular
+  // width at the initials' radius, broken where the initials sit (sized in webFitOuter), and the
+  // initials. A transparent wedge covering the whole slice, from just inside the inner arc to past
+  // the initials, makes the entire area tappable.
+  const arcPath = (a0, a1, r) => { const [x0, y0] = pt(a0, r), [x1, y1] = pt(a1, r); return `M${f(x0)} ${f(y0)}A${r} ${r} 0 0 1 ${f(x1)} ${f(y1)}`; };
+  const slice = (2 * Math.PI) / ids.length;
+  const players = ids.map((id) => {
+    const a = ang[id], [x, y] = pt(a, R);
+    const h0 = a - slice / 2, h1 = a + slice / 2, rIn = RA - 10, rOut = R + 22;
+    const [p1, p2, p3, p4] = [pt(h0, rOut), pt(h1, rOut), pt(h1, rIn), pt(h0, rIn)];
+    const hit = `M${f(p1[0])} ${f(p1[1])}A${rOut} ${rOut} 0 0 1 ${f(p2[0])} ${f(p2[1])}L${f(p3[0])} ${f(p3[1])}A${rIn} ${rIn} 0 0 0 ${f(p4[0])} ${f(p4[1])}Z`;
     const tagged = d.log.filter((t) => t.from === id && t.to !== id).length;
     const got = d.log.filter((t) => t.to === id && t.from !== id).length;
-    return `<button type="button" class="avatar web-badge" data-act="web-sel" data-id="${esc(id)}" aria-pressed="false"
-      style="left:${f((x / (2 * C)) * 100)}%;top:${f((y / (2 * C)) * 100)}%" title="${esc(name(id))}"
-      aria-label="${esc(name(id))}: tagged others ${tagged} time${tagged === 1 ? "" : "s"}, tagged by others ${got} time${got === 1 ? "" : "s"}">${esc(initials(id))}</button>`;
+    return `<g class="web-p" data-act="web-sel" data-id="${esc(id)}" data-a="${a.toFixed(4)}" role="button" tabindex="0" aria-pressed="false"
+        aria-label="${esc(name(id))}: tagged others ${tagged} time${tagged === 1 ? "" : "s"}, tagged by others ${got} time${got === 1 ? "" : "s"}">
+        <title>${esc(name(id))}</title>
+        <path class="web-hit" d="${hit}"/>
+        <path class="web-arc" d="${arcPath(a - span / 2, a + span / 2, RA)}"/>
+        <path class="web-oarc"/><path class="web-oarc"/>
+        <text class="web-ini" x="${f(x)}" y="${f(y)}">${esc(initials(id))}</text>
+      </g>`;
   }).join("");
   return `
       <section class="card web-card" id="web">
@@ -1507,12 +1516,11 @@ function webHTML(d) {
                 <feGaussianBlur stdDeviation="2.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
               </filter>${grads}
             </defs>
-            <g class="web-arcs">${arcs}</g>
+            <g class="web-players" data-span="${span.toFixed(4)}">${players}</g>
             <g class="web-threads" style="stroke-width:${f(width)}">${paths}</g>
             <g class="web-lit" filter="url(#web-glow)" style="stroke-width:${f(width)}"></g>
             <g class="web-nums" aria-hidden="true">${nums}</g>
           </svg>
-          ${badges}
           <div class="web-empty" hidden><b>No tags to display</b><small></small></div>
         </div>
         <div class="web-controls" aria-hidden="true" inert>
@@ -1530,6 +1538,30 @@ function webHTML(d) {
         <p class="sr-only" aria-live="polite" id="web-status"></p>
       </section>`;
 }
+
+// Draws each player's thin outer arc in two pieces, leaving a gap just wide enough for their initials,
+// so the arc seems to pass behind the letters. Measured from the rendered text (the font may load late).
+function webFitOuter(root) {
+  const span = +root.querySelector(".web-players")?.dataset.span;
+  if (!span) return;
+  const { C, R } = WEB, f = (v) => v.toFixed(1);
+  const pt = (a, r) => [C + r * Math.cos(a), C + r * Math.sin(a)];
+  const arc = (a0, a1) => { const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R); return `M${f(x0)} ${f(y0)}A${R} ${R} 0 0 1 ${f(x1)} ${f(y1)}`; };
+  root.querySelectorAll(".web-p").forEach((g) => {
+    const a = +g.dataset.a, text = g.querySelector(".web-ini");
+    let w = 0;
+    // The letters' extent along the ring: their width where the ring runs sideways (top/bottom),
+    // their height where it runs up and down (left/right).
+    try { const b = text.getBBox(); w = Math.abs(b.width * Math.sin(a)) + Math.abs(b.height * Math.cos(a)); } catch {}
+    const half = Math.min(span / 2, ((w || 26) / 2 + 7) / R); // half the gap, as an angle, plus breathing room
+    const [left, right] = g.querySelectorAll(".web-oarc");
+    const a0 = a - span / 2, a1 = a + span / 2;
+    left.setAttribute("d", half < span / 2 ? arc(a0, a - half) : "");
+    right.setAttribute("d", half < span / 2 ? arc(a + half, a1) : "");
+  });
+}
+// Refit once the display font has loaded, since it's wider than the fallback.
+document.fonts?.ready.then(() => { const r = document.getElementById("web"); if (r) webFitOuter(r); });
 
 // Applies the current focus (S.web) to the web without rebuilding it, so changes animate.
 function webApply() {
@@ -1564,12 +1596,13 @@ function webApply() {
   }
   live.forEach((g, k) => g.setAttribute("transform", `translate(${P[k][0].toFixed(1)} ${P[k][1].toFixed(1)})`));
 
-  root.querySelectorAll(".web-badge, .web-arc").forEach((b) => {
-    const id = b.dataset.id;
-    b.classList.toggle("sel", id === sel);
-    b.classList.toggle("dim", !!sel && id !== sel && !partners.has(id));
-    if (b.matches(".web-badge")) b.setAttribute("aria-pressed", String(id === sel));
+  root.querySelectorAll(".web-p").forEach((g) => {
+    const id = g.dataset.id;
+    g.classList.toggle("sel", id === sel);
+    g.classList.toggle("dim", !!sel && id !== sel && !partners.has(id));
+    g.setAttribute("aria-pressed", String(id === sel));
   });
+  webFitOuter(root);
 
   // The toggle opens below the ring (height + fade), smoothly pushing the legend down.
   const ctl = root.querySelector(".web-controls");
@@ -2024,6 +2057,10 @@ document.addEventListener("submit", (e) => {
 document.addEventListener("keydown", (e) => {
   // Escape also clears the Tag web focus (when no dialog or menu is open).
   if (e.key === "Escape" && S.web.sel && !S.menu && !$modal.innerHTML.trim()) { S.web = { sel: null, mode: null }; webApply(); }
+  // Tag web players (SVG groups) act as buttons for keyboard users.
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('.web-p[data-act="web-sel"]')) {
+    e.preventDefault(); e.target.dispatchEvent(new MouseEvent("click", { bubbles: true })); return;
+  }
   // Check-in list rows act like buttons for keyboard users too.
   if ((e.key === "Enter" || e.key === " ") && e.target.matches?.('[data-act="loc-focus"]')) { e.preventDefault(); focusPlayer(e.target.dataset.id); return; }
   if (S.menu) {

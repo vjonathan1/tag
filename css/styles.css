@@ -671,12 +671,21 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
   position: absolute; right: calc(50% + 6px); top: 30px; white-space: nowrap;
   font-size: 0.56rem; line-height: 1.35; text-align: right; color: var(--muted); transition: color 0.2s ease;
 }
-.tl-start .tl-dot {
+/* Selectors repeat .tl-ev so they outrank the "latest tag" dot (.tl-ev.current .tl-dot): with no tags
+   yet, Tracking began is also the latest event, and it must stay an axis mark, not become a dot. */
+.tl-ev.tl-start .tl-dot, .tl-ev.tl-start.current .tl-dot {
   width: 2px; height: 34px; margin: -19px 0 0 -1px; border: 0; border-radius: 1px;
-  background: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.55); animation: none; box-shadow: none;
 }
-.tl-start:hover .tl-dot { transform: none; background: var(--text); }
-.tl-start.sel .tl-dot { transform: none; background: var(--accent); }
+/* As the latest event (no tags yet): accent-colored, with a soft pulsing glow instead of the dot's ring. */
+.tl-ev.tl-start.current .tl-dot { background: var(--accent); animation: tl-glow 2.2s ease-in-out infinite; }
+.tl-ev.tl-start.current::before { background: var(--accent); }
+@keyframes tl-glow {
+  0%, 100% { box-shadow: 0 0 4px rgba(var(--accent-rgb), 0.5); }
+  50%      { box-shadow: 0 0 12px 1px rgba(var(--accent-rgb), 0.95); }
+}
+.tl-ev.tl-start:hover .tl-dot { transform: none; background: var(--text); }
+.tl-ev.tl-start.sel .tl-dot { transform: none; background: var(--accent); }
 /* A second, separate line just right of the label, running its full height; a small gap below
    the text splits it from the axis tick. */
 .tl-start::before {
@@ -708,7 +717,10 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
 .tl-d-head .eyebrow { margin: 0; }
 .tl-d-head .mono { font-size: 0.68rem; }
 .tl-d-meta { color: var(--muted); font-size: 0.84rem; }
-@media (prefers-reduced-motion: reduce) { .tl-ev.current .tl-dot { animation: none; box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.85); } }
+@media (prefers-reduced-motion: reduce) {
+  .tl-ev.current .tl-dot { animation: none; box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.85); }
+  .tl-ev.tl-start.current .tl-dot { box-shadow: 0 0 8px rgba(var(--accent-rgb), 0.8); }
+}
 
 /* ── Tag web (who has tagged whom) ───────────────────────────── */
 .web-card { margin-top: 16px; }
@@ -735,15 +747,24 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
   container-type: inline-size;
 }
 .web-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-/* Each player's slice of the ring; threads fan out from just inside it. */
-.web-arc {
-  fill: none; stroke: rgba(255, 255, 255, 0.16); stroke-width: 7; stroke-linecap: round; cursor: pointer;
-  transition: stroke 0.25s ease, opacity 0.25s ease;
+/* Each player's slice: inner arc (threads fan out from just inside it), a thin outer arc broken by
+   the initials, and the initials. The whole slice between the arcs is one tap target (.web-hit). */
+.web-p { cursor: pointer; outline: none; transition: opacity 0.25s ease; -webkit-tap-highlight-color: transparent; }
+.web-p.dim { opacity: 0.35; }
+.web-hit { fill: transparent; }
+.web-arc { fill: none; stroke: rgba(255, 255, 255, 0.16); stroke-width: 7; stroke-linecap: round; transition: stroke 0.25s ease; }
+.web-oarc { fill: none; stroke: rgba(255, 255, 255, 0.2); stroke-width: 1.5; stroke-linecap: round; transition: stroke 0.25s ease; }
+.web-ini {
+  fill: var(--text); font-family: var(--display); font-weight: 600; font-size: 16px; letter-spacing: 0.02em;
+  text-anchor: middle; dominant-baseline: central; transition: fill 0.25s ease;
 }
-.web-arc:hover { stroke: rgba(255, 255, 255, 0.3); }
-.web-arc.sel { stroke: #fff; }
-.web-arc.dim { opacity: 0.35; }
-.web-th { fill: none; stroke-linecap: round; opacity: 0.85; mix-blend-mode: screen; transition: opacity 0.3s ease; }
+.web-p:hover .web-arc { stroke: rgba(255, 255, 255, 0.3); }
+.web-p:hover .web-oarc { stroke: rgba(255, 255, 255, 0.4); }
+.web-p:focus-visible .web-ini { fill: var(--accent); }
+.web-p:focus-visible .web-oarc { stroke: var(--accent); }
+.web-p.sel .web-arc, .web-p.sel .web-oarc { stroke: #fff; }
+.web-p.sel .web-ini { fill: #fff; filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.55)); }
+.web-th { fill: none; stroke-linecap: round; opacity: 0.85; mix-blend-mode: screen; transition: opacity 0.3s ease; pointer-events: none; }
 .web-th.dim { stroke: #56606b; opacity: 0.16; mix-blend-mode: normal; }
 .web-lit .web-th { opacity: 1; }
 .web-num { opacity: 0; transition: opacity 0.25s ease; pointer-events: none; }
@@ -754,20 +775,7 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
   text-anchor: middle; dominant-baseline: central;
 }
 
-.web-badge {
-  position: absolute; width: 11.5%; height: auto; aspect-ratio: 1; transform: translate(-50%, -50%);
-  border-radius: 28%; padding: 0; cursor: pointer; font-size: max(0.6rem, 3.1cqw);
-  background: linear-gradient(135deg, #1a222c, #0e1319); color: var(--text);
-  transition: opacity 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease, transform 0.2s ease;
-  -webkit-tap-highlight-color: transparent;
-}
-.web-badge:hover { border-color: rgba(255, 255, 255, 0.45); }
-.web-badge:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.web-badge.sel {
-  border-color: #fff; transform: translate(-50%, -50%) scale(1.08);
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.1), 0 0 22px rgba(255, 255, 255, 0.25);
-}
-.web-badge.dim { opacity: 0.35; }
+
 
 .web-empty {
   position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 62%;
@@ -785,7 +793,7 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
 }
 .web-key { width: 34px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #c8243c, #3ee6c4); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { .web-th, .web-num, .web-badge { transition: none; } .web-controls { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .web-th, .web-num, .web-p, .web-arc, .web-oarc, .web-ini { transition: none; } .web-controls { transition: none; } }
 
 /* ── Admin console: iOS-style switches ───────────────────────── */
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }
