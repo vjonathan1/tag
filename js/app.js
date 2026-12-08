@@ -20,7 +20,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
 // Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = 20;
+const APP_VERSION = 21;
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -1150,7 +1150,7 @@ function checkAlerts() {
   S.alerted.add(key);
   try { navigator.vibrate?.([120, 60, 120]); } catch {}
   if (document.hidden && "Notification" in window && Notification.permission === "granted") {
-    try { new Notification(title, { body, tag: key }); } catch {}
+    try { new Notification(title, { body, tag: key, icon: "icons/icon-192.png", badge: "icons/badge-96.png" }); } catch {}
   }
 }
 
@@ -1218,7 +1218,7 @@ async function previewBrief() {
   if (Notification.permission !== "granted" && (await Notification.requestPermission()) !== "granted") {
     throw new Error("Allow notifications to see the preview.");
   }
-  const opts = { body: b.body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "brief-preview" };
+  const opts = { body: b.body, icon: "icons/icon-192.png", badge: "icons/badge-96.png", tag: "brief-preview" };
   const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration() : null;
   // Let the service worker show it, so the preview gets the same tagger badge picture as the real brief.
   // If the worker is an older copy that doesn't answer, show a plain preview instead.

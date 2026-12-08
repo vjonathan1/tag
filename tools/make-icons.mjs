@@ -1,5 +1,8 @@
 // Generates the TAG//OPS app icons (PNG) with no dependencies.
 // Usage (from the project folder):  node tools/make-icons.mjs
+// Also makes icons/badge-96.png: the small icon Android shows in the status bar for a notification.
+// Android paints that one as a single-color silhouette from its transparency alone, so it's just the
+// reticle (bolder, so it survives at 24dp) in white on a fully transparent background.
 // Art: dark square, faint grid, teal targeting reticle. Full-bleed, with the reticle inside the
 // central 72% so it also works as an Android "maskable" icon and under iOS's rounded-corner mask.
 import { deflateSync } from "node:zlib";
@@ -19,6 +22,32 @@ function coverage(x, y, s) {
   if (d <= s * 0.028) return 1;           // center dot
   return 0;
 }
+// The status-bar badge: same reticle, heavier strokes and filling more of the canvas.
+function badgeCoverage(x, y, s) {
+  const c = s / 2, dx = x - c, dy = y - c, d = Math.hypot(dx, dy);
+  const w = s * 0.1, r = s * 0.27, inner = s * 0.13, outer = s * 0.47;
+  if (Math.abs(d - r) <= w / 2) return 1;
+  if (Math.abs(dx) <= w / 2 && Math.abs(dy) >= inner && Math.abs(dy) <= outer) return 1;
+  if (Math.abs(dy) <= w / 2 && Math.abs(dx) >= inner && Math.abs(dx) <= outer) return 1;
+  if (d <= s * 0.06) return 1;
+  return 0;
+}
+function badgePng(size) {
+  const raw = Buffer.alloc(size * (size * 4 + 1));
+  for (let y = 0; y < size; y++) {
+    raw[y * (size * 4 + 1)] = 0;
+    for (let x = 0; x < size; x++) {
+      let a = 0;
+      for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) a += badgeCoverage(x + (sx + 0.5) / SS, y + (sy + 0.5) / SS, size);
+      const o = y * (size * 4 + 1) + 1 + x * 4;
+      raw[o] = raw[o + 1] = raw[o + 2] = 255; raw[o + 3] = Math.round((a / (SS * SS)) * 255);
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0); ihdr.writeUInt32BE(size, 4); ihdr[8] = 8; ihdr[9] = 6; // 8-bit RGBA
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
+}
+
 function isGrid(x, y, s) {
   const step = s / 8, t = Math.max(1, s / 256);
   return (x % step) < t || (y % step) < t;
@@ -61,3 +90,5 @@ for (const [file, size] of [["icon-192.png", 192], ["icon-512.png", 512], ["appl
   writeFileSync(`icons/${file}`, png(size));
   console.log(`icons/${file}`);
 }
+writeFileSync("icons/badge-96.png", badgePng(96));
+console.log("icons/badge-96.png");

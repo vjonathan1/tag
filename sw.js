@@ -2,9 +2,9 @@
 // Strategy is NETWORK-FIRST: when online you always get the latest files from GitHub Pages;
 // the cache is only used when the network fails. Live game data (Firebase), map tiles, and
 // fonts are never touched here.
-const CACHE = "tagops-shell-3"; // change the name when SHELL changes so the old cache is replaced
+const CACHE = "tagops-shell-4"; // change the name when SHELL changes so the old cache is replaced
 const SHELL = [
-  "./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/apple-touch-icon.png",
+  "./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/badge-96.png", "icons/apple-touch-icon.png",
   "css/styles.css", "js/app.js", "js/config.js", "js/briefs.js", "js/backend-firebase.js",
 ];
 
@@ -28,7 +28,7 @@ async function showBrief(d, extra) {
   return self.registration.showNotification(d.title || "TAG//OPS", {
     body: d.body || "Open TAG//OPS for today's briefing.",
     icon: (d.it && (await tagBadge(d.it).catch(() => null))) || "icons/icon-192.png",
-    badge: "icons/icon-192.png",
+    badge: "icons/badge-96.png", // Android status bar: drawn as a white silhouette, so it needs a transparent background
     ...extra,
   });
 }
