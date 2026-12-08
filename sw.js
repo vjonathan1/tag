@@ -33,6 +33,33 @@ async function showBrief(d, extra) {
   });
 }
 
+// The app's display font, for the badge. A service worker can't see fonts the page loaded, so it
+// fetches Unbounded itself (capital letters only, a few KB) and keeps it in its own cache, so later
+// notifications don't need the network for it.
+const FONT_CACHE = "tagops-fonts-1";
+const FONT_CSS = "https://fonts.googleapis.com/css2?family=Unbounded:wght@600&text=" + encodeURIComponent("ABCDEFGHIJKLMNOPQRSTUVWXYZ?");
+let fontReady = null;
+function loadBadgeFont() {
+  fontReady ||= (async () => {
+    const fontSet = self.fonts || self.document?.fonts;
+    if (typeof FontFace === "undefined" || !fontSet) return false;
+    const cache = await caches.open(FONT_CACHE);
+    let res = await cache.match(FONT_CSS);
+    if (!res) {
+      const css = await (await fetch(FONT_CSS)).text();
+      const url = css.match(/url\((https:[^)]+)\)/)?.[1];
+      if (!url) throw new Error("font URL not found");
+      res = await fetch(url);
+      if (!res.ok) throw new Error(`font HTTP ${res.status}`);
+      await cache.put(FONT_CSS, res.clone());
+    }
+    const face = new FontFace("Unbounded", await res.arrayBuffer(), { weight: "600" });
+    fontSet.add(await face.load());
+    return true;
+  })().catch(() => { fontReady = null; return false; }); // try again next time
+  return fontReady;
+}
+
 // The notification's large picture (right side on Android): the tagger's initials on a red-outlined
 // tile, like the IT avatar in the app's check-in list. Drawn here on the phone, so no image with
 // anyone's initials is ever published. iPhones always show the app icon instead.
@@ -54,9 +81,20 @@ async function tagBadge(initials) {
   tile(5, 43);
   g.lineWidth = 10; g.strokeStyle = "rgba(255,61,87,0.75)"; g.stroke();
   const text = String(initials).slice(0, 2).toUpperCase();
+  // The app's wide display font (Unbounded, like the avatars). Falls back to the phone's own font
+  // if it can't be fetched within a few seconds, so the notification is never held up.
+  const hasFont = await Promise.race([loadBadgeFont(), new Promise((ok) => setTimeout(() => ok(false), 3000))]);
+  const family = hasFont ? `"Unbounded", system-ui, sans-serif` : `system-ui, Roboto, "Segoe UI", sans-serif`;
+  const weight = hasFont ? 600 : 700;
+  // Unbounded is extra wide: start large and shrink until the initials fit inside the outline.
+  let size = text.length > 1 ? 72 : 88;
+  do { g.font = `${weight} ${size}px ${family}`; } while (g.measureText(text).width > S * 0.72 && (size -= 2) > 30);
   g.fillStyle = "#ff3d57"; g.textAlign = "center"; g.textBaseline = "middle";
-  g.font = `700 ${text.length > 1 ? 74 : 92}px system-ui, Roboto, "Segoe UI", sans-serif`;
-  g.fillText(text, S / 2, S / 2 + 4);
+  const m = g.measureText(text);
+  // Center on the letters' actual height (capitals have no descenders).
+  const y = m.actualBoundingBoxAscent ? S / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 : S / 2 + 4;
+  if (m.actualBoundingBoxAscent) g.textBaseline = "alphabetic";
+  g.fillText(text, S / 2, y);
   const blob = await c.convertToBlob({ type: "image/png" });
   return await new Promise((ok, fail) => {
     const fr = new FileReader();
@@ -83,8 +121,9 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
+    for (const k of await caches.keys()) if (k !== CACHE && k !== FONT_CACHE) await caches.delete(k);
     await self.clients.claim();
+    loadBadgeFont(); // fetch the badge font now, while online, so it's ready for the first brief
   })());
 });
 
