@@ -664,11 +664,12 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
 .tl-date { position: absolute; top: 128px; left: 0; right: 0; text-align: center; font-size: 0.56rem; line-height: 1.45; color: var(--dim); }
 .tl-ev.sel .tl-date { color: var(--text); }
 
-/* "Tracking began": a label above a thin vertical axis tick that crosses the line. The label sits a
-   row above the stint labels (top: 47px), so the two never collide. */
+/* "Tracking began": a right-aligned label ending just left of the marker's center, a short line beside
+   it, and below a small gap, the axis tick that crosses the line. The label reads back into the
+   untracked past and never runs into the stint label on the right. */
 .tl-flag {
-  position: absolute; left: 50%; top: 30px; transform: translateX(-50%);
-  font-size: 0.56rem; line-height: 1.35; text-align: center; color: var(--muted); transition: color 0.2s ease;
+  position: absolute; right: calc(50% + 6px); top: 30px; white-space: nowrap;
+  font-size: 0.56rem; line-height: 1.35; text-align: right; color: var(--muted); transition: color 0.2s ease;
 }
 .tl-start .tl-dot {
   width: 2px; height: 34px; margin: -19px 0 0 -1px; border: 0; border-radius: 1px;
@@ -676,6 +677,14 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
 }
 .tl-start:hover .tl-dot { transform: none; background: var(--text); }
 .tl-start.sel .tl-dot { transform: none; background: var(--accent); }
+/* A second, separate line just right of the label, running its full height; a small gap below
+   the text splits it from the axis tick. */
+.tl-start::before {
+  content: ""; position: absolute; left: 50%; top: 29px; width: 2px; height: 23px; margin-left: -1px;
+  border-radius: 1px; background: rgba(255, 255, 255, 0.55); transition: background 0.2s ease;
+}
+.tl-start:hover::before { background: var(--text); }
+.tl-start.sel::before { background: var(--accent); }
 .tl-start.sel .tl-flag, .tl-start:hover .tl-flag { color: var(--accent); }
 
 .tl-hint {
@@ -704,8 +713,16 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
 /* ── Tag web (who has tagged whom) ───────────────────────────── */
 .web-card { margin-top: 16px; }
 .web-card .card-head { align-items: center; min-height: 34px; }
-.web-reset[hidden], .web-note[hidden], .web-controls[hidden] { display: none; }
-.web-controls { display: flex; justify-content: center; margin: -2px 0 6px; animation: rise 0.25s ease; }
+.web-reset[hidden], .web-note[hidden] { display: none; }
+/* Direction toggle, below the ring. Collapsed to zero height until a player is tapped; then it
+   grows open (pushing the legend down) while fading and sliding in. */
+.web-controls {
+  display: grid; grid-template-rows: 0fr; opacity: 0; transform: translateY(-6px);
+  transition: grid-template-rows 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s ease, transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.web-controls.open { grid-template-rows: 1fr; opacity: 1; transform: none; transition-delay: 0s, 0.08s, 0s; }
+.web-controls-inner { overflow: hidden; min-height: 0; display: flex; justify-content: center; }
+.web-controls-inner .web-seg { margin: 12px 0 2px; }
 .web-seg button { text-transform: none; letter-spacing: 0.02em; font-size: 0.72rem; padding: 7px 12px; }
 .web-seg button b { font-weight: 600; color: var(--text); }
 .web-seg button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.14); color: var(--accent); }
@@ -768,7 +785,7 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
 }
 .web-key { width: 34px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #c8243c, #3ee6c4); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-@media (prefers-reduced-motion: reduce) { .web-th, .web-num, .web-badge { transition: none; } .web-controls { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .web-th, .web-num, .web-badge { transition: none; } .web-controls { transition: none; } }
 
 /* ── Admin console: iOS-style switches ───────────────────────── */
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); }

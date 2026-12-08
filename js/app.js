@@ -20,8 +20,8 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
 // Format: yy.mm.nn, the year and month of the release plus a counter that starts at 01 each month
-// (26.12.01, 26.12.02, … then 27.01.01). Keep in sync with the ?v= numbers in index.html and privacy.html.
-const APP_VERSION = "26.12.01";
+// (26.12.01, 26.12.02, … then 27.01.01). Keep in sync with the ?v= numbers in index.html.
+const APP_VERSION = "26.12.02";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -1088,7 +1088,7 @@ const TL = {
   drag: null, wheelRaw: null, wheelT: 0, justDragged: false,
 };
 const TL_LINE_Y = 76;     // px from the top of the view
-const TL_PRE = 170;       // where "Tracking began" sits: room for the dashed line before it
+const TL_PRE = 230;       // where "Tracking began" sits: room for the dashed line before it
 const TL_PRE_RUN = 700;   // the dashed line also runs this far past the left end, so pulling past it still shows the line
 const tlGap = (ms) => Math.round(Math.min(340, 110 + 64 * Math.sqrt(Math.max(0, ms) / 864e5)));
 // "2d 4h" · "5h 12m" · "12m"
@@ -1226,7 +1226,7 @@ function tlBuild(d) {
 
   let h = `
     <div class="tl-pre" style="left:${-TL_PRE_RUN}px;width:${xs[0] + TL_PRE_RUN}px"></div>
-    <div class="tl-pre-note" style="left:${xs[0] - 124}px">Game already<br>underway</div>
+    <div class="tl-pre-note" style="left:${xs[0] - 140}px">Game already<br>underway</div>
     <div class="tl-line" style="left:${xs[0]}px;width:${xs[cur] - xs[0]}px"></div>
     <div class="tl-live" style="left:${xs[cur]}px"></div>
     <div class="tl-now"></div>`;
@@ -1500,13 +1500,6 @@ function webHTML(d) {
           <span class="mono dim web-note">Tap a player</span>
           <button type="button" class="btn btn-sm web-reset" data-act="web-reset" hidden>Reset</button>
         </div>
-        <div class="web-controls" hidden>
-          <div class="seg web-seg" role="group" aria-label="Which direction to show">
-            <button type="button" data-act="web-mode" data-mode="of" aria-pressed="false">Who tagged <b class="web-n"></b></button>
-            <span class="seg-div" aria-hidden="true"></span>
-            <button type="button" data-act="web-mode" data-mode="by" aria-pressed="false">Who <b class="web-n"></b> tagged</button>
-          </div>
-        </div>
         <div class="web-map">
           <svg class="web-svg" viewBox="0 0 ${2 * C} ${2 * C}">
             <defs>
@@ -1521,6 +1514,15 @@ function webHTML(d) {
           </svg>
           ${badges}
           <div class="web-empty" hidden><b>No tags to display</b><small></small></div>
+        </div>
+        <div class="web-controls" aria-hidden="true" inert>
+          <div class="web-controls-inner">
+            <div class="seg web-seg" role="group" aria-label="Which direction to show">
+              <button type="button" data-act="web-mode" data-mode="of" aria-pressed="false">Who tagged <b class="web-n"></b></button>
+              <span class="seg-div" aria-hidden="true"></span>
+              <button type="button" data-act="web-mode" data-mode="by" aria-pressed="false">Who <b class="web-n"></b> tagged</button>
+            </div>
+          </div>
         </div>
         <div class="web-legend" aria-hidden="true">
           <span class="web-key"></span><span>Tagger → tagged</span><span class="web-dotsep">·</span><span>One thread per tag</span>
@@ -1569,7 +1571,11 @@ function webApply() {
     if (b.matches(".web-badge")) b.setAttribute("aria-pressed", String(id === sel));
   });
 
-  root.querySelector(".web-controls").hidden = !sel;
+  // The toggle opens below the ring (height + fade), smoothly pushing the legend down.
+  const ctl = root.querySelector(".web-controls");
+  ctl.classList.toggle("open", !!sel);
+  ctl.setAttribute("aria-hidden", String(!sel));
+  ctl.inert = !sel;
   root.querySelector(".web-reset").hidden = !sel;
   root.querySelector(".web-note").hidden = !!sel;
   root.querySelectorAll(".web-n").forEach((n) => { n.textContent = first; });
