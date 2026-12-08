@@ -1534,6 +1534,11 @@ function webHTML(d) {
         <div class="web-legend" aria-hidden="true">
           <span class="web-key"></span><span>Tagger → tagged</span><span class="web-dotsep">·</span><span>One thread per tag</span>
         </div>
+        <div class="web-legend web-legend-arcs" aria-hidden="true">${
+          d.it === S.me
+            ? `<span class="web-akey it"></span><span>You</span>`
+            : `<span class="web-akey me"></span><span>You</span><span class="web-dotsep">·</span><span class="web-akey it"></span><span>IT</span>`
+        }</div>
         <p class="sr-only" aria-live="polite" id="web-status"></p>
       </section>`;
 }

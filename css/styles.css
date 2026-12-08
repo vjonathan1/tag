@@ -805,6 +805,11 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
   font-family: var(--mono); font-size: 0.6rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--dim);
 }
 .web-key { width: 34px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #c8243c, #3ee6c4); }
+/* Second legend row: the thin outer-arc colours (you, and whoever is IT). */
+.web-legend-arcs { margin-top: 6px; }
+.web-akey { width: 22px; height: 1.5px; border-radius: 1px; }
+.web-akey.me { background: rgba(62, 230, 196, 0.6); }
+.web-akey.it { background: rgba(200, 36, 60, 0.9); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .web-th, .web-num, .web-p, .web-arc, .web-oarc, .web-ini { transition: none; } .web-controls { transition: none; } }
 
