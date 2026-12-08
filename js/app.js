@@ -21,7 +21,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 // Shown in the footer so you can check which version a device is running.
 // Format: yy.mm.nn, the year and month of the release plus a counter that starts at 01 each month
 // (26.12.01, 26.12.02, … then 27.01.01). Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = "26.12.04";
+const APP_VERSION = "26.12.05";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -1218,7 +1218,6 @@ function tlBuild(d) {
   // The live stint's length depends on the view's width (set in tlMeasure), so "Now" stays on screen.
   const endX = xs[cur] + 120;
   Object.assign(TL, { ev, xs, cur, endX, liveGap: tlGap(now() - lastAt) });
-  const holder = (i) => (ev[i].kind === "start" ? ev[i].it : ev[i].to); // who was IT right after event i
   const two = (ts) => {
     const dt = new Date(ts);
     return `${dt.toLocaleDateString([], { month: "short", day: "numeric" })}<br>${dt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
@@ -1230,11 +1229,11 @@ function tlBuild(d) {
     <div class="tl-line" style="left:${xs[0]}px;width:${xs[cur] - xs[0]}px"></div>
     <div class="tl-live" style="left:${xs[cur]}px"></div>
     <div class="tl-now"></div>`;
-  // Stint labels: who held IT between two events, and for how long.
+  // Stint labels: how long IT was held between two events (who held it shows below the line).
   for (let i = 0; i < cur; i++) {
-    h += `<div class="tl-seg" style="left:${(xs[i] + xs[i + 1]) / 2}px"><b>${esc(initials(holder(i)))}</b> ${shortDur(ev[i + 1].at - ev[i].at)}</div>`;
+    h += `<div class="tl-seg" style="left:${(xs[i] + xs[i + 1]) / 2}px">${shortDur(ev[i + 1].at - ev[i].at)}</div>`;
   }
-  h += `<div class="tl-seg live"><b>${esc(initials(holder(cur)))}</b> <span data-tl-since="${lastAt}">${shortDur(now() - lastAt)}</span></div>`;
+  h += `<div class="tl-seg live"><span data-tl-since="${lastAt}">${shortDur(now() - lastAt)}</span></div>`;
   // Markers.
   ev.forEach((e, i) => {
     const cls = `tl-ev ${e.kind === "start" ? "tl-start" : ""} ${i === cur ? "current" : ""}`;
@@ -1245,7 +1244,7 @@ function tlBuild(d) {
       ? `<span class="tl-flag">Tracking<br>began</span><span class="tl-dot"></span>
          <span class="tl-who"><span class="avatar xs">${esc(initials(e.it))}</span></span>`
       : `<span class="tl-dot"></span>
-         <span class="tl-who"><span class="avatar xs">${esc(initials(e.from))}</span>${ARROW}<span class="avatar xs hot">${esc(initials(e.to))}</span></span>`;
+         <span class="tl-who"><span class="avatar xs">${esc(initials(e.from))}</span>${ARROW}<span class="avatar xs ${i === cur ? "hot" : ""}">${esc(initials(e.to))}</span></span>`;
     h += `<button type="button" class="${cls}" data-act="tl-sel" data-i="${i}" tabindex="-1" style="left:${xs[i]}px" aria-label="${esc(label)}">
       ${body}<span class="tl-date">${two(e.at)}</span></button>`;
   });
