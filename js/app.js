@@ -1492,7 +1492,7 @@ function webHTML(d) {
     const hit = `M${f(p1[0])} ${f(p1[1])}A${rOut} ${rOut} 0 0 1 ${f(p2[0])} ${f(p2[1])}L${f(p3[0])} ${f(p3[1])}A${rIn} ${rIn} 0 0 0 ${f(p4[0])} ${f(p4[1])}Z`;
     const tagged = d.log.filter((t) => t.from === id && t.to !== id).length;
     const got = d.log.filter((t) => t.to === id && t.from !== id).length;
-    return `<g class="web-p" data-act="web-sel" data-id="${esc(id)}" data-a="${a.toFixed(4)}" role="button" tabindex="0" aria-pressed="false"
+    return `<g class="web-p${id === S.me ? " me" : ""}${id === d.it ? " it" : ""}" data-act="web-sel" data-id="${esc(id)}" data-a="${a.toFixed(4)}" role="button" tabindex="0" aria-pressed="false"
         aria-label="${esc(name(id))}: tagged others ${tagged} time${tagged === 1 ? "" : "s"}, tagged by others ${got} time${got === 1 ? "" : "s"}">
         <title>${esc(name(id))}</title>
         <path class="web-hit" d="${hit}"/>
