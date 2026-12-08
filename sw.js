@@ -77,9 +77,10 @@ async function tagBadge(initials) {
   const sheen = g.createLinearGradient(0, 0, S, S);
   sheen.addColorStop(0, "rgba(255,255,255,0.10)"); sheen.addColorStop(1, "rgba(255,255,255,0.02)");
   g.fillStyle = sheen; g.fill();
-  // Red outline, then red initials.
+  // Outline and initials in the tagger's darker red from the Field map (.pin.it in css/styles.css).
+  const RED = "#c8243c";
   tile(5, 43);
-  g.lineWidth = 10; g.strokeStyle = "rgba(255,61,87,0.75)"; g.stroke();
+  g.lineWidth = 10; g.strokeStyle = RED; g.stroke();
   const text = String(initials).slice(0, 2).toUpperCase();
   // The app's wide display font (Unbounded, like the avatars). Falls back to the phone's own font
   // if it can't be fetched within a few seconds, so the notification is never held up.
@@ -89,12 +90,16 @@ async function tagBadge(initials) {
   // Unbounded is extra wide: start large and shrink until the initials fit inside the outline.
   let size = text.length > 1 ? 72 : 88;
   do { g.font = `${weight} ${size}px ${family}`; } while (g.measureText(text).width > S * 0.72 && (size -= 2) > 30);
-  g.fillStyle = "#ff3d57"; g.textAlign = "center"; g.textBaseline = "middle";
+  // Center the letters' actual ink, not the font's line box (which includes room for accents and
+  // descenders and would leave capitals sitting off-center). Measured on the same baseline and
+  // alignment the text is drawn with, so the numbers line up.
+  g.fillStyle = RED; g.textAlign = "left"; g.textBaseline = "alphabetic";
   const m = g.measureText(text);
-  // Center on the letters' actual height (capitals have no descenders).
-  const y = m.actualBoundingBoxAscent ? S / 2 + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2 : S / 2 + 4;
-  if (m.actualBoundingBoxAscent) g.textBaseline = "alphabetic";
-  g.fillText(text, S / 2, y);
+  const inkL = m.actualBoundingBoxLeft ?? 0, inkR = m.actualBoundingBoxRight ?? m.width;
+  const inkUp = m.actualBoundingBoxAscent ?? size * 0.72, inkDown = m.actualBoundingBoxDescent ?? 0;
+  const x = S / 2 - (inkR - inkL) / 2;     // ink spans x - inkL … x + inkR
+  const y = S / 2 + (inkUp - inkDown) / 2; // ink spans y - inkUp … y + inkDown
+  g.fillText(text, x, y);
   const blob = await c.convertToBlob({ type: "image/png" });
   return await new Promise((ok, fail) => {
     const fr = new FileReader();
