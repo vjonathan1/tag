@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iPhone Auto Check-ins</title>
+<meta name="claude:search" content="A step-by-step illustrated guide for setting up two daily iPhone Shortcuts automations, at 8 AM and 8 PM, that run a location check-in shortcut. Each step pairs short instructions with a drawn iPhone screen marking what to tap, covering location and network permissions, Run Immediately, checking the automations are on, and testing. Dark game-styled how-to page, like a field manual or setup walkthrough.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: friendly, plain field-manual instructions for players, one action per step.
+   IDEA: the game's own briefing card: numbered steps, each beside the phone screen it describes.
+   PICTURE: drawn iPhone screens (iOS 26 style) with a teal ring on exactly what to tap.
+   COLOUR and TYPE: TAG//OPS night palette (near-black, teal accent, red for warnings), Unbounded + Outfit; phones use the system font.
+   LAYOUT: hero with finished result, then parts 1-5 as rows of text + phone; stacks to one column on phones. */
+:root{color-scheme:dark;--bg:#05070a;--panel:#0d1218;--ink:#e8eef4;--muted:#9aa7b4;--line:rgba(160,180,200,.16);--ac:#3ee6c4;--red:#ff3d57;--amber:#ffb84d}
+:root[data-theme=light],:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Outfit,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:Unbounded,system-ui,sans-serif;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,50px);font-weight:700}
+h2{font-size:clamp(22px,3vw,30px);font-weight:500;margin-bottom:6px}
+h3{font-size:19px;margin:0 0 6px;font-weight:600}
+a{color:var(--ac)}
+b{color:#fff;font-weight:600}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.wrap{max-width:1100px;margin:0 auto}
+.hero{background:radial-gradient(900px 500px at 85% 20%,rgba(62,230,196,.16),transparent 70%),var(--bg);border-bottom:1px solid var(--line)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:clamp(24px,5vw,72px);align-items:center}
+.lede{font-size:18px;color:var(--muted);max-width:60ch}
+.need{margin:22px 0 0;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--panel)}
+.need ul{margin:6px 0 0;padding-left:20px}
+.note{font-size:14px;color:var(--muted);margin-top:14px}
+nav.scroll{display:flex;gap:8px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);background:rgba(5,7,10,.92);backdrop-filter:blur(10px)}
+nav.scroll a{flex:none;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:9px 16px;font-size:15px;min-height:44px;display:flex;align-items:center}
+nav.scroll a:hover,nav.scroll a:focus-visible{border-color:var(--ac);outline:none}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+.part{border-bottom:1px solid var(--line)}
+.part:nth-of-type(even){background:var(--panel)}
+.part>.wrap>p{color:var(--muted);max-width:68ch;margin:0 0 8px}
+.step{display:grid;grid-template-columns:270px minmax(0,1fr);gap:clamp(20px,4vw,56px);align-items:center;margin-top:clamp(28px,4vw,48px)}
+.step .txt{max-width:60ch}
+.num{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--ac);color:#03110d;font:700 15px Unbounded,sans-serif;margin-bottom:10px}
+.txt ol,.txt ul{padding-left:20px;margin:6px 0}
+.txt li{margin:4px 0}
+.tip,.warn{margin-top:12px;padding:10px 14px;border-radius:10px;font-size:15px;border-left:3px solid var(--ac);background:rgba(62,230,196,.08)}
+.warn{border-color:var(--amber);background:rgba(255,184,77,.08)}
+.ui{font-weight:600;color:#fff;white-space:nowrap}
+@media(max-width:700px){.hero .wrap,.step{grid-template-columns:minmax(0,1fr)}.ph{margin:0 auto}.step .txt{order:-1}}
+table{width:100%;border-collapse:collapse;margin-top:16px;font-size:15.5px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--muted);font-weight:500}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--muted)}.stack td:empty{display:none}}
+
+/* ---------- iPhone mock-ups ---------- */
+.ph{width:260px;aspect-ratio:9/19.5;border-radius:46px;padding:9px;background:linear-gradient(145deg,#3a3f46,#15181c 40%,#2a2e34);box-shadow:0 30px 60px -20px rgba(0,0,0,.8),0 0 0 1px #4a5058 inset}
+.scr{position:relative;height:100%;border-radius:38px;overflow:hidden;background:#f2f2f7;color:#000;font:12.5px/1.3 -apple-system,"SF Pro Text","Helvetica Neue",Arial,sans-serif;padding:44px 12px 0}
+.scr.dk{background:#000;color:#fff}
+.sb{position:absolute;top:0;left:0;right:0;height:40px;display:flex;justify-content:space-between;align-items:center;padding:4px 26px 0;font-weight:600;font-size:12.5px}
+.sb::after{content:"";position:absolute;left:50%;top:10px;width:78px;height:22px;margin-left:-39px;border-radius:12px;background:#000}
+.sb i{font-style:normal;letter-spacing:1px;font-size:10px}
+.lt{font-size:25px;font-weight:700;margin:4px 2px 10px;letter-spacing:-.3px}
+.navb{display:flex;justify-content:space-between;align-items:center;margin:2px 0 8px;font-size:13.5px;color:#007aff}
+.navb b{color:#000;font-weight:600}
+.circ{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.75);box-shadow:0 1px 4px rgba(0,0,0,.12);color:#000;font-size:19px;font-weight:300}
+.grp{background:#fff;border-radius:12px;margin-bottom:12px;overflow:hidden}
+.cap{font-size:10.5px;color:#6c6c70;text-transform:uppercase;margin:0 10px 5px}
+.row{display:flex;align-items:center;gap:9px;padding:9px 11px;border-bottom:.5px solid #e2e2e7;min-height:36px}
+.row:last-child{border-bottom:0}
+.row .r{margin-left:auto;color:#8e8e93}
+.row .ck{margin-left:auto;color:#007aff;font-weight:700}
+.ic{width:24px;height:24px;border-radius:6px;display:grid;place-items:center;color:#fff;font-size:12px;flex:none}
+.tg{margin-left:auto;width:38px;height:23px;border-radius:12px;background:#e5e5ea;position:relative;flex:none}
+.tg::after{content:"";position:absolute;top:2px;left:2px;width:19px;height:19px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.tg.on{background:#34c759}.tg.on::after{left:17px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{height:76px;border-radius:14px;padding:9px;color:#fff;font-weight:600;font-size:12px;display:flex;flex-direction:column;justify-content:space-between}
+.tile span{font-size:17px}
+.tabs{position:absolute;left:10px;right:10px;bottom:14px;display:flex;gap:8px;align-items:center}
+.pill{flex:1;display:flex;justify-content:space-around;padding:6px 4px;border-radius:999px;background:rgba(255,255,255,.72);backdrop-filter:blur(8px);box-shadow:0 2px 12px rgba(0,0,0,.14),0 0 0 .5px rgba(0,0,0,.08)}
+.pill div{font-size:9.5px;text-align:center;color:#3c3c43;padding:3px 8px;border-radius:999px}
+.pill div::before{content:"";display:block;width:16px;height:14px;margin:0 auto 2px;border-radius:4px;background:currentColor;opacity:.75}
+.pill .sel{color:#007aff;background:rgba(0,122,255,.12)}
+.srch{width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.72);box-shadow:0 2px 12px rgba(0,0,0,.14);display:grid;place-items:center;color:#3c3c43;font-size:15px}
+.dim{position:absolute;inset:0;background:rgba(0,0,0,.42);display:grid;place-items:center;padding:16px}
+.alert{width:100%;border-radius:22px;background:rgba(242,242,247,.94);text-align:center;padding:16px 12px 10px}
+.alert h4{margin:0 0 6px;font-size:13.5px}
+.alert p{margin:0 0 10px;font-size:11.5px;color:#3c3c43}
+.btn{display:block;border-radius:999px;background:rgba(120,120,128,.14);color:#007aff;font-weight:600;padding:9px;margin-top:6px;font-size:12.5px}
+.map{height:78px;border-radius:12px;margin-bottom:10px;background:linear-gradient(135deg,#cfe8cf,#e9e4d4 50%,#bcd9ee);position:relative}
+.map::after{content:"";position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:#007aff;box-shadow:0 0 0 4px rgba(0,122,255,.25),0 0 0 2px #fff}
+.seg{display:flex;background:#e3e3e8;border-radius:9px;padding:2px;margin-bottom:10px;font-size:11px}
+.seg div{flex:1;text-align:center;padding:5px 2px;border-radius:7px}
+.seg .on{background:#fff;font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.big{font-size:30px;font-weight:300;text-align:center;padding:8px 0}
+.field{background:#e3e3e8;border-radius:10px;padding:7px 10px;color:#8e8e93;margin-bottom:10px}
+.au{display:flex;gap:10px;align-items:center}
+.au .ic{width:30px;height:30px;border-radius:50%;background:#007aff;font-size:14px}
+.au small{display:block;color:#6c6c70;font-size:11px}
+.del{background:#ff3b30;color:#fff;font-weight:600;align-self:stretch;display:grid;place-items:center;padding:0 16px;margin:-9px -11px -9px auto}
+/* the tap marker */
+.hit{position:relative;box-shadow:0 0 0 3px var(--ac),0 0 0 7px rgba(62,230,196,.3)!important;border-radius:10px;z-index:1}
+.hit::after{content:"";position:absolute;inset:-7px;border-radius:14px;border:2px solid var(--ac);animation:pulse 1.8s ease-out infinite;pointer-events:none}
+@keyframes pulse{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(1.12)}}
+@media(prefers-reduced-motion:reduce){.hit::after{animation:none;opacity:0}}
+/* TAG//OPS app screen */
+.game{background:#05070a;color:#e8eef4;font-family:Outfit,system-ui,sans-serif}
+.gmap{height:200px;border-radius:14px;background:radial-gradient(circle at 30% 40%,#13202a,#0a1016);border:1px solid rgba(160,180,200,.18);position:relative;margin:8px 0 10px;overflow:hidden}
+.gmap::before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 28px,rgba(160,180,200,.07) 28px 29px),repeating-linear-gradient(90deg,transparent 0 28px,rgba(160,180,200,.07) 28px 29px)}
+.mk{position:absolute;width:16px;height:16px;border-radius:50%;background:#3ee6c4;box-shadow:0 0 0 3px #05070a,0 0 0 5px #3ee6c4}
+.mk.am{box-shadow:0 0 0 3px #05070a,0 0 0 5px #ffb84d}
+.gl{display:flex;justify-content:space-between;padding:8px 4px;border-bottom:1px solid rgba(160,180,200,.12);font-size:12.5px}
+</style>
+</head>
+<body>
+
+<header class="band hero">
+  <div class="wrap">
+    <div>
+      <h1>Set your iPhone to check in at 8 AM and 8 PM</h1>
+      <p class="lede">You'll make two Shortcuts automations that run <b>TAG Check-in</b> twice a day, give it the permissions it needs so it never stops to ask, and test it once. It takes about 10 minutes.</p>
+      <div class="need">
+        <b>Before you start</b>
+        <ul>
+          <li>Your iPhone is on <b>iOS 26</b> (these steps were written for 26.0.1).</li>
+          <li>The <b>TAG Check-in</b> shortcut is already in your Shortcuts app.</li>
+          <li>Location sharing is turned on in TAG//OPS (tap your name, top right, then <b>Location</b>).</li>
+        </ul>
+      </div>
+      <p class="note">The phone pictures are drawings made to look like iOS 26, not real screenshots. Small details on your phone may look a little different. A teal ring marks what to tap.</p>
+    </div>
+    <div class="ph" aria-label="What you'll have at the end: two automations at 8 AM and 8 PM">
+      <div class="scr" data-tab="1">
+        <div class="navb"><span></span><span class="circ">+</span></div>
+        <div class="lt">Automation</div>
+        <div class="cap">Personal</div>
+        <div class="grp">
+          <div class="row au"><span class="ic">◷</span><div>At 8:00 AM, daily<small>TAG Check-in</small></div><span class="r">›</span></div>
+          <div class="row au"><span class="ic">◷</span><div>At 8:00 PM, daily<small>TAG Check-in</small></div><span class="r">›</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+  <a href="#perm">1 · Permissions</a><a href="#am">2 · 8 AM automation</a><a href="#pm">3 · 8 PM automation</a><a href="#check">4 · Check they're on</a><a href="#test">5 · Test it</a><a href="#fix">If it doesn't work</a>
+</nav>
+
+<section class="band part" id="perm"><div class="wrap">
+  <h2>1 · Give the shortcut its permissions</h2>
+  <p>Run the shortcut once by hand first. iOS asks for permission the first time, and an automation that runs while your phone is locked can't stop to ask you. Answering now means it never has to.</p>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="0">
+      <div class="navb"><span></span><span class="circ">+</span></div>
+      <div class="lt">Shortcuts</div>
+      <div class="tiles">
+        <div class="tile hit" style="background:linear-gradient(160deg,#20c9a6,#0b8f78)"><span>⌖</span>TAG Check-in</div>
+        <div class="tile" style="background:linear-gradient(160deg,#ff9f45,#f2672b)"><span>♪</span>Play Playlist</div>
+        <div class="tile" style="background:linear-gradient(160deg,#6aa7ff,#3c6df0)"><span>✉</span>Text Last Image</div>
+        <div class="tile" style="background:linear-gradient(160deg,#b38cff,#7b4ce0)"><span>◔</span>Set Timer</div>
+      </div>
+    </div></div>
+    <div class="txt">
+      <span class="num">1</span>
+      <h3>Run TAG Check-in once</h3>
+      <ol>
+        <li>Open the <b>Shortcuts</b> app.</li>
+        <li>Tap <span class="ui">Shortcuts</span> in the bar at the bottom.</li>
+        <li>Tap the <b>TAG Check-in</b> tile. It starts running right away.</li>
+      </ol>
+      <p>Your tile may be a different colour or in a different spot. Then answer the questions on the next two steps.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="0">
+      <div class="lt">Shortcuts</div>
+      <div class="dim"><div class="alert">
+        <h4>Allow “Shortcuts” to use your location?</h4>
+        <p>Your location is used by shortcuts that ask for it.</p>
+        <div class="map"></div>
+        <span class="btn">Allow Once</span>
+        <span class="btn hit">Allow While Using App</span>
+        <span class="btn">Don't Allow</span>
+      </div></div>
+    </div></div>
+    <div class="txt">
+      <span class="num">2</span>
+      <h3>Allow location</h3>
+      <p>When asked whether Shortcuts can use your location, tap <span class="ui">Allow While Using App</span>.</p>
+      <div class="warn">Don't pick <b>Allow Once</b>. It only works for this one run, so the 8 AM and 8 PM runs would fail.</div>
+      <p class="note">If this question doesn't appear, you allowed it before. Step 4 shows how to double-check.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="0">
+      <div class="lt">Shortcuts</div>
+      <div class="dim"><div class="alert">
+        <h4>Allow “TAG Check-in” to connect to “firebaseio.com”?</h4>
+        <p>The shortcut needs to send your check-in to the game.</p>
+        <span class="btn">Allow Once</span>
+        <span class="btn hit">Always Allow</span>
+        <span class="btn">Don't Allow</span>
+      </div></div>
+    </div></div>
+    <div class="txt">
+      <span class="num">3</span>
+      <h3>Always allow the connection</h3>
+      <p>Next it asks whether TAG Check-in can connect to the game's server (an address ending in <b>firebaseio.com</b>). Tap <span class="ui">Always Allow</span>.</p>
+      <div class="warn">This is the most important tap in the guide. With <b>Allow Once</b>, every scheduled run would stop and wait for you to answer.</div>
+      <p>When the shortcut finishes, open TAG//OPS. Your marker on the <b>Field map</b> should show <b>now</b>.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="">
+      <div class="navb"><span>‹ Location Services</span><b>Shortcuts</b><span style="width:40px"></span></div>
+      <div class="cap">Allow location access</div>
+      <div class="grp">
+        <div class="row">Never</div>
+        <div class="row">Ask Next Time Or When I Share</div>
+        <div class="row hit">While Using the App<span class="ck">✓</span></div>
+      </div>
+      <div class="grp"><div class="row hit">Precise Location<span class="tg on"></span></div></div>
+    </div></div>
+    <div class="txt">
+      <span class="num">4</span>
+      <h3>Double-check location in Settings</h3>
+      <ol>
+        <li>Open <b>Settings</b>, then <span class="ui">Privacy &amp; Security</span>, then <span class="ui">Location Services</span>.</li>
+        <li>Make sure <span class="ui">Location Services</span> at the top is on.</li>
+        <li>Scroll down and tap <span class="ui">Shortcuts</span>.</li>
+        <li>Choose <span class="ui">While Using the App</span>, and turn on <span class="ui">Precise Location</span>.</li>
+      </ol>
+      <div class="tip">If you see an <b>Always</b> option there, that works too.</div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band part" id="am"><div class="wrap">
+  <h2>2 · Make the 8 AM automation</h2>
+  <p>An automation tells your phone to run a shortcut by itself at a set time.</p>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="1">
+      <div class="navb"><span></span><span class="circ hit">+</span></div>
+      <div class="lt">Automation</div>
+      <div style="text-align:center;color:#6c6c70;margin-top:60px">No automations yet<br><span style="color:#007aff;font-weight:600">New Automation</span></div>
+    </div></div>
+    <div class="txt">
+      <span class="num">5</span>
+      <h3>Start a new automation</h3>
+      <ol>
+        <li>In Shortcuts, tap <span class="ui">Automation</span> in the bottom bar.</li>
+        <li>Tap <span class="ui">+</span> at the top right. (If you have no automations yet, you can also tap <span class="ui">New Automation</span> in the middle.)</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="">
+      <div class="navb"><span>Cancel</span><b>New Automation</b><span style="width:40px"></span></div>
+      <div class="field">⌕ Search</div>
+      <div class="grp">
+        <div class="row hit"><span class="ic" style="background:#007aff">◷</span>Time of Day<span class="r">›</span></div>
+        <div class="row"><span class="ic" style="background:#ff9500">⏰</span>Alarm<span class="r">›</span></div>
+        <div class="row"><span class="ic" style="background:#5e5ce6">☾</span>Sleep<span class="r">›</span></div>
+        <div class="row"><span class="ic" style="background:#34c759">➚</span>Arrive<span class="r">›</span></div>
+        <div class="row"><span class="ic" style="background:#ff3b30">➘</span>Leave<span class="r">›</span></div>
+        <div class="row"><span class="ic" style="background:#007aff">✉</span>Email<span class="r">›</span></div>
+        <div class="row"><span class="ic" style="background:#34c759">✆</span>Message<span class="r">›</span></div>
+      </div>
+    </div></div>
+    <div class="txt">
+      <span class="num">6</span>
+      <h3>Choose Time of Day</h3>
+      <p>Tap <span class="ui">Time of Day</span>. It's usually first in the list. If you don't see it, type “time” in the search box.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="">
+      <div class="navb"><span>Cancel</span><b>When</b><span class="hit" style="padding:2px 6px">Next</span></div>
+      <div class="seg"><div>Sunrise</div><div>Sunset</div><div class="on">Time of Day</div></div>
+      <div class="grp"><div class="big">8:00 AM</div></div>
+      <div class="cap">Repeat</div>
+      <div class="grp">
+        <div class="row">Daily<span class="ck">✓</span></div>
+        <div class="row">Weekly</div>
+        <div class="row">Monthly</div>
+      </div>
+      <div class="grp">
+        <div class="row">Run After Confirmation</div>
+        <div class="row hit">Run Immediately<span class="ck">✓</span></div>
+        <div class="row">Notify When Run<span class="tg"></span></div>
+      </div>
+    </div></div>
+    <div class="txt">
+      <span class="num">7</span>
+      <h3>Set 8:00 AM, Daily, Run Immediately</h3>
+      <ol>
+        <li>Make sure <span class="ui">Time of Day</span> is picked (not Sunrise or Sunset).</li>
+        <li>Tap the time and set it to <b>8:00 AM</b>. Check it says <b>AM</b>.</li>
+        <li>Under Repeat, pick <span class="ui">Daily</span>.</li>
+        <li>Pick <span class="ui">Run Immediately</span>. A checkmark appears next to it.</li>
+        <li><span class="ui">Notify When Run</span> is up to you. Off means no banner each time; on shows a small note when it runs.</li>
+        <li>Tap <span class="ui">Next</span> at the top right.</li>
+      </ol>
+      <div class="warn"><b>Run After Confirmation</b> only sends you a notification and waits for you to tap it. If you miss it, there's no check-in. Always choose <b>Run Immediately</b>.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="">
+      <div class="navb"><span>‹ Back</span><b>When I Run</b><span style="width:40px"></span></div>
+      <div class="field">⌕ Search</div>
+      <div class="grp"><div class="row" style="color:#007aff">＋ New Blank Automation</div></div>
+      <div class="cap">My Shortcuts</div>
+      <div class="grp">
+        <div class="row hit"><span class="ic" style="background:#13b08f">⌖</span>TAG Check-in</div>
+        <div class="row"><span class="ic" style="background:#f2672b">♪</span>Play Playlist</div>
+        <div class="row"><span class="ic" style="background:#3c6df0">✉</span>Text Last Image</div>
+        <div class="row"><span class="ic" style="background:#7b4ce0">◔</span>Set Timer</div>
+      </div>
+    </div></div>
+    <div class="txt">
+      <span class="num">8</span>
+      <h3>Pick TAG Check-in</h3>
+      <p>Under <span class="ui">My Shortcuts</span>, tap <b>TAG Check-in</b>. That saves the automation. Don't tap <span class="ui">New Blank Automation</span>.</p>
+      <p class="note">If your screen shows a <span class="ui">Done</span> button after you pick it, tap Done.</p>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="1">
+      <div class="navb"><span></span><span class="circ">+</span></div>
+      <div class="lt">Automation</div>
+      <div class="cap">Personal</div>
+      <div class="grp"><div class="row au hit"><span class="ic">◷</span><div>At 8:00 AM, daily<small>TAG Check-in</small></div><span class="r">›</span></div></div>
+    </div></div>
+    <div class="txt">
+      <span class="num">9</span>
+      <h3>See it in your list</h3>
+      <p>You're back on the Automation tab, and it now shows <b>At 8:00 AM, daily</b> with <b>TAG Check-in</b> underneath. The morning one is done.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band part" id="pm"><div class="wrap">
+  <h2>3 · Make the 8 PM automation</h2>
+  <p>Shortcuts' Time of Day trigger only runs once a day, so the evening check-in needs its own automation.</p>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="">
+      <div class="navb"><span>Cancel</span><b>When</b><span>Next</span></div>
+      <div class="seg"><div>Sunrise</div><div>Sunset</div><div class="on">Time of Day</div></div>
+      <div class="grp hit"><div class="big">8:00 PM</div></div>
+      <div class="cap">Repeat</div>
+      <div class="grp"><div class="row">Daily<span class="ck">✓</span></div><div class="row">Weekly</div><div class="row">Monthly</div></div>
+      <div class="grp"><div class="row">Run After Confirmation</div><div class="row">Run Immediately<span class="ck">✓</span></div><div class="row">Notify When Run<span class="tg"></span></div></div>
+    </div></div>
+    <div class="txt">
+      <span class="num">10</span>
+      <h3>Repeat steps 5 to 8 with 8:00 PM</h3>
+      <ol>
+        <li>On the Automation tab, tap <span class="ui">+</span>, then <span class="ui">Time of Day</span>.</li>
+        <li>Set the time to <b>8:00 PM</b>. This time make sure it says <b>PM</b>.</li>
+        <li>Pick <span class="ui">Daily</span> and <span class="ui">Run Immediately</span>, then tap <span class="ui">Next</span>.</li>
+        <li>Tap <b>TAG Check-in</b>.</li>
+      </ol>
+      <div class="tip">Everyone in the game uses the same two times, so the whole map refreshes together.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="1">
+      <div class="navb"><span></span><span class="circ">+</span></div>
+      <div class="lt">Automation</div>
+      <div class="cap">Personal</div>
+      <div class="grp">
+        <div class="row au"><span class="ic">◷</span><div>At 8:00 AM, daily<small>TAG Check-in</small></div><span class="r">›</span></div>
+        <div class="row au hit"><span class="ic">◷</span><div>At 8:00 PM, daily<small>TAG Check-in</small></div><span class="r">›</span></div>
+      </div>
+    </div></div>
+    <div class="txt">
+      <span class="num">11</span>
+      <h3>You should now have two</h3>
+      <p>The list shows <b>At 8:00 AM, daily</b> and <b>At 8:00 PM, daily</b>, both running <b>TAG Check-in</b>.</p>
+      <p>If you see two 8:00 AM entries, one was saved with the wrong time. Tap it, tap the time, change it to 8:00 PM, then tap <span class="ui">Done</span>.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band part" id="check"><div class="wrap">
+  <h2>4 · Make sure both are on and set to Run Immediately</h2>
+  <p>Check each automation once. It takes a few seconds and catches the most common mistake.</p>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="">
+      <div class="navb"><span>‹ Automation</span><b></b><span>Done</span></div>
+      <div class="cap">When</div>
+      <div class="grp"><div class="row">At 8:00 AM, daily<span class="r">›</span></div></div>
+      <div class="cap">Automation</div>
+      <div class="grp">
+        <div class="row">Run After Confirmation</div>
+        <div class="row hit">Run Immediately<span class="ck">✓</span></div>
+        <div class="row">Notify When Run<span class="tg"></span></div>
+      </div>
+      <div class="cap">Do</div>
+      <div class="grp"><div class="row"><span class="ic" style="background:#13b08f">⌖</span>TAG Check-in<span class="r">›</span></div></div>
+    </div></div>
+    <div class="txt">
+      <span class="num">12</span>
+      <h3>Open each automation and check it</h3>
+      <ol>
+        <li>On the Automation tab, tap <b>At 8:00 AM, daily</b>.</li>
+        <li>Check that the checkmark is next to <span class="ui">Run Immediately</span>.</li>
+        <li>Check that it runs <b>TAG Check-in</b>.</li>
+        <li>Make sure it's turned on. If your screen has an on/off switch for the automation, it should be green. If it has a <span class="ui">Never Run</span> choice, that must not be ticked.</li>
+        <li>Tap <span class="ui">Done</span> (or the back arrow), then do the same for <b>At 8:00 PM, daily</b>.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="1">
+      <div class="navb"><span></span><span class="circ hit" style="font-size:13px">☰</span></div>
+      <div class="lt">Automation</div>
+      <div class="grp" style="position:absolute;right:12px;top:80px;width:150px;z-index:2;box-shadow:0 8px 30px rgba(0,0,0,.2)">
+        <div class="row">All</div>
+        <div class="row hit">Turned On<span class="ck">✓</span></div>
+        <div class="row">Turned Off</div>
+      </div>
+      <div class="cap">Personal</div>
+      <div class="grp">
+        <div class="row au"><span class="ic">◷</span><div>At 8:00 AM, daily<small>TAG Check-in</small></div></div>
+        <div class="row au"><span class="ic">◷</span><div>At 8:00 PM, daily<small>TAG Check-in</small></div></div>
+      </div>
+    </div></div>
+    <div class="txt">
+      <span class="num">13</span>
+      <h3>Quick check with the filter</h3>
+      <p>On the Automation tab, tap the <span class="ui">Filter</span> button near the top and choose <span class="ui">Turned On</span>. Both TAG Check-in automations should still be listed. If one disappears, it's off: open it and turn it back on.</p>
+      <p class="note">Automations belong to one device. If you get a new iPhone, they come across from iCloud turned off, so do this check again.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band part" id="test"><div class="wrap">
+  <h2>5 · Test it without waiting until 8</h2>
+  <p>Make a throwaway automation a few minutes ahead, let it fire with the phone locked, then delete it.</p>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="">
+      <div class="navb"><span>Cancel</span><b>When</b><span>Next</span></div>
+      <div class="seg"><div>Sunrise</div><div>Sunset</div><div class="on">Time of Day</div></div>
+      <div class="grp hit"><div class="big">2:47 PM</div></div>
+      <div class="cap">Repeat</div>
+      <div class="grp"><div class="row">Daily<span class="ck">✓</span></div><div class="row">Weekly</div><div class="row">Monthly</div></div>
+      <div class="grp"><div class="row">Run After Confirmation</div><div class="row hit">Run Immediately<span class="ck">✓</span></div><div class="row">Notify When Run<span class="tg on"></span></div></div>
+    </div></div>
+    <div class="txt">
+      <span class="num">14</span>
+      <h3>Make a test automation 3 minutes from now</h3>
+      <ol>
+        <li>Note the time on your phone, say 2:44 PM.</li>
+        <li>Follow steps 5 to 8, but set the time <b>3 minutes ahead</b> (2:47 PM in this example).</li>
+        <li>Choose <span class="ui">Run Immediately</span>. Turn <span class="ui">Notify When Run</span> <b>on</b> for this test so you can see it fire.</li>
+        <li>Pick <b>TAG Check-in</b>.</li>
+        <li>Lock your phone and put it down until that time passes.</li>
+      </ol>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr game">
+      <div style="font:700 15px Unbounded,sans-serif;letter-spacing:.5px">TAG//OPS</div>
+      <div style="margin-top:12px;font-weight:600">Field map</div>
+      <div class="gmap"><span class="mk" style="left:44%;top:46%"></span><span class="mk" style="left:22%;top:24%"></span><span class="mk am" style="left:70%;top:66%"></span></div>
+      <div class="gl hit" style="border-radius:8px"><span>You</span><span style="color:#3ee6c4">now</span></div>
+      <div class="gl"><span>Player 2</span><span style="color:#3ee6c4">4h</span></div>
+      <div class="gl"><span>Player 3</span><span style="color:#ffb84d">14h</span></div>
+    </div></div>
+    <div class="txt">
+      <span class="num">15</span>
+      <h3>Check the Field map</h3>
+      <p>After the test time passes, open TAG//OPS and look at the <b>Field map</b>. Your entry should say <b>now</b> (or a few minutes) with a teal ring. That means the automation ran by itself and the check-in reached the game.</p>
+      <p>The Shortcuts app doesn't keep a history of automation runs, so the map is the easiest way to confirm.</p>
+      <div class="warn">If your time didn't update, see <a href="#fix">If it doesn't work</a> below before deleting the test.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="ph"><div class="scr" data-tab="1">
+      <div class="navb"><span></span><span class="circ">+</span></div>
+      <div class="lt">Automation</div>
+      <div class="cap">Personal</div>
+      <div class="grp">
+        <div class="row au"><span class="ic">◷</span><div>At 8:00 AM, daily<small>TAG Check-in</small></div><span class="r">›</span></div>
+        <div class="row au"><span class="ic">◷</span><div>At 8:00 PM, daily<small>TAG Check-in</small></div><span class="r">›</span></div>
+        <div class="row au" style="padding-right:11px"><div style="margin-left:-60px;display:flex;gap:10px;align-items:center"><span class="ic">◷</span><div>At 2:47 PM, daily<small>TAG Check-in</small></div></div><span class="del hit">Delete</span></div>
+      </div>
+    </div></div>
+    <div class="txt">
+      <span class="num">16</span>
+      <h3>Delete the test automation</h3>
+      <p>On the Automation tab, swipe left on <b>At 2:47 PM, daily</b> (your test time) and tap <span class="ui">Delete</span>.</p>
+      <div class="warn">Only delete the test one. Keep <b>8:00 AM</b> and <b>8:00 PM</b>.</div>
+      <p>You're done. Your phone will now check in at about 8 AM and 8 PM every day.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band part" id="fix"><div class="wrap">
+  <h2>If it doesn't work</h2>
+  <p>Find what you saw in the left column.</p>
+  <table class="stack">
+    <thead><tr><th>What happened</th><th>Likely cause</th><th>Fix</th></tr></thead>
+    <tbody>
+      <tr><td>A notification appeared asking you to run it</td><td>The automation is set to Run After Confirmation</td><td>Open it, choose <b>Run Immediately</b>, tap Done (step 12)</td></tr>
+      <tr><td>It ran but stopped with a question about connecting</td><td>The connection was only allowed once</td><td>Run TAG Check-in by hand and choose <b>Always Allow</b> (step 3)</td></tr>
+      <tr><td>Error about location, or no location</td><td>Location for Shortcuts is off or set to Ask/Never</td><td>Settings → Privacy &amp; Security → Location Services → Shortcuts → <b>While Using the App</b> (step 4)</td></tr>
+      <tr><td>Nothing happened at all</td><td>Automation off, wrong time (AM/PM), or phone was off</td><td>Steps 11 to 13. Check the time and the Turned On filter</td></tr>
+      <tr><td>Map shows an amber ring later on</td><td>One scheduled run was skipped</td><td>Low Power Mode, a Focus mode, no signal or a dead battery can delay or skip a run. It catches up at the next one</td></tr>
+      <tr><td>Running it by hand fails too</td><td>The shortcut itself, not the automation</td><td>Ask the game admin to check your key and the shortcut setup</td></tr>
+    </tbody>
+  </table>
+  <p class="note" style="margin-top:18px">Times are approximate: iOS sometimes waits until you unlock the phone before running an automation. To stop sharing, tap <b>Stop sharing</b> in TAG//OPS (your name → Location), then delete both automations.</p>
+</div></section>
+
+<script>
+{
+  const tabs = ["Shortcuts","Automation","Gallery"];
+  for (const s of document.querySelectorAll(".scr")) {
+    if (!s.classList.contains("game")) s.insertAdjacentHTML("afterbegin", '<div class="sb"><span>9:41</span><i>▮▮▮ ◉ ▭</i></div>');
+    else s.insertAdjacentHTML("afterbegin", '<div class="sb" style="color:#fff"><span>2:48</span><i>▮▮▮ ◉ ▭</i></div>');
+    const t = s.dataset.tab;
+    if (t !== undefined && t !== "") {
+      s.insertAdjacentHTML("beforeend", '<div class="tabs"><div class="pill">' + tabs.map((n,i)=>'<div class="'+(String(i)===t?"sel":"")+'">'+n+'</div>').join("") + '</div><div class="srch">⌕</div></div>');
+    }
+  }
+}
+</script>
+</body>
+</html>
