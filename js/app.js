@@ -21,7 +21,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 // Shown in the footer so you can check which version a device is running.
 // Format: yy.mm.nn, the year and month of the release plus a counter that starts at 01 each month
 // (26.12.01, 26.12.02, … then 27.01.01). Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = "26.12.05";
+const APP_VERSION = "26.12.06";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -1315,13 +1315,43 @@ function tlStep(t) {
   tlSetP(p);
   TL.raf = more ? requestAnimationFrame(tlStep) : 0;
 }
-function tlAnimateTo(x) {
+function tlAnimateTo(x, ms) {
   tlStop();
   if (Math.abs(x - TL.p) < 0.5) { tlSetP(x); return; }
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduce) { tlSetP(x); return; }
-  TL.tween = { from: TL.p, to: x, t0: performance.now(), ms: Math.min(650, 260 + Math.abs(x - TL.p) * 0.4) };
+  TL.tween = { from: TL.p, to: x, t0: performance.now(), ms: ms || Math.min(650, 260 + Math.abs(x - TL.p) * 0.4) };
   tlKick();
+}
+
+// Switching Recent ⇄ Timeline: the card grows or shrinks smoothly from its old height to its new one,
+// the new content fades in, and the timeline glides in from the past, settling on the latest tag.
+function histFlip(h0) {
+  const card = document.querySelector('[data-act="hist-tab"]')?.closest(".card");
+  if (!card || !h0 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const body = card.querySelector("#tl-slot, .list");
+  body?.classList.add("hist-in");
+  if (S.histTab === "timeline" && TL.el) {
+    const to = TL.xs[TL.cur] ?? TL.p;
+    const from = Math.max(TL.min, to - TL.w * 1.25);
+    if (to - from > 30) {
+      TL.el.classList.add("intro"); // keeps "Latest →" hidden while it scrolls in
+      tlStop(); tlSetP(from);
+      tlAnimateTo(to, 1000);
+      setTimeout(() => TL.el.classList.remove("intro"), 1050);
+    }
+  }
+  const h1 = card.offsetHeight;
+  if (Math.abs(h1 - h0) < 2) return;
+  card.style.height = `${h0}px`;
+  card.style.overflow = "hidden";
+  void card.offsetHeight; // commit the start height before transitioning
+  card.style.transition = "height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1)";
+  card.style.height = `${h1}px`;
+  let done = false;
+  const clear = () => { if (done) return; done = true; card.style.height = card.style.overflow = card.style.transition = ""; };
+  card.addEventListener("transitionend", (e) => { if (e.target === card) clear(); }, { once: false });
+  setTimeout(clear, 600);
 }
 function tlHideHint() {
   const hint = TL.el.querySelector(".tl-hint");
@@ -1986,7 +2016,11 @@ document.addEventListener("click", (e) => {
       break;
     }
     case "hist-tab":
-      if (S.histTab !== el.dataset.tab) { S.histTab = el.dataset.tab; store.set("histTab", S.histTab); render(); }
+      if (S.histTab !== el.dataset.tab) {
+        const h0 = el.closest(".card")?.offsetHeight;
+        S.histTab = el.dataset.tab; store.set("histTab", S.histTab); render();
+        histFlip(h0);
+      }
       break;
     case "tl-sel": if (!TL.justDragged) tlSelect(+el.dataset.i); break;
     case "tl-latest": tlSelect(TL.cur); break;

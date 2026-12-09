@@ -706,6 +706,10 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
   opacity: 0; pointer-events: none; transform: translateY(-4px); transition: opacity 0.2s ease, transform 0.2s ease;
 }
 .timeline.away .tl-latest { opacity: 1; pointer-events: auto; transform: none; }
+.timeline.intro .tl-latest { opacity: 0; pointer-events: none; transition: none; }
+/* Recent ⇄ Timeline: the new view fades up while the card resizes (see histFlip). */
+.hist-in { animation: hist-in 0.4s ease both; }
+@keyframes hist-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 .tl-detail {
   margin-top: 6px; padding: 12px 14px; min-height: 96px; border: 1px solid var(--line-2); border-radius: 12px;
