@@ -57,8 +57,8 @@ button { font: inherit; }
   background:
     linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 44px 44px,
     linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 44px 44px;
-  -webkit-mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 20%, transparent 80%);
-  mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 20%, transparent 80%);
+  -webkit-mask-image: radial-gradient(ellipse 140% 110% at 50% 0%, #000 35%, rgba(0, 0, 0, 0.45) 100%);
+  mask-image: radial-gradient(ellipse 140% 110% at 50% 0%, #000 35%, rgba(0, 0, 0, 0.45) 100%);
 }
 .glow {
   position: fixed; inset: 0; z-index: 0; pointer-events: none;
@@ -94,7 +94,8 @@ body.mode-it::after {
 }
 
 /* ── Top bar ────────────────────────────────────────────────── */
-/* Its own fixed bar: slides away while scrolling down, back in on any scroll up (see scrollChrome). */
+/* Its own fixed bar. It moves with the scroll (scrollChrome sets its transform): scrolling down
+   pushes it out of view, scrolling up pulls it back, and it stops wherever the scroll stops. */
 :root { --safe-top: env(safe-area-inset-top, 0px); --hdr-h: 72px; }
 .topbar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 30;
@@ -102,13 +103,12 @@ body.mode-it::after {
   padding: 14px max(16px, calc((100vw - 1040px) / 2 + 16px));
   background: rgba(5, 7, 10, 0.72); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
   border-bottom: 1px solid transparent;
-  transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.2s ease, background 0.2s ease;
+  transition: border-color 0.2s ease, background 0.2s ease; will-change: transform;
 }
 @media (min-width: 860px) { .topbar { padding: 18px max(24px, calc((100vw - 1040px) / 2 + 24px)); } }
 body.scrolled .topbar { border-bottom-color: var(--line-2); background: rgba(5, 7, 10, 0.86); }
-body.hdr-hide .topbar { transform: translateY(-100%); }
 /* Room for the fixed header above the page. */
-.topbar ~ .wrap { padding-top: calc(var(--hdr-h) + 4px); }
+.topbar ~ .wrap { padding-top: calc(var(--hdr-h) + 10px); } /* 10px = STICK_GAP in app.js */
 .brand {
   font-family: var(--display); font-weight: 700; font-size: 1.05rem; letter-spacing: 0.06em;
   display: flex; align-items: center; gap: 10px; white-space: nowrap;
@@ -160,21 +160,22 @@ body.hdr-hide .topbar { transform: translateY(-100%); }
 
 /* ── Hero ───────────────────────────────────────────────────── */
 .hero { padding: 30px 26px 24px; overflow: hidden; }
-/* Sticky IT card. JS (heroApply) sets its height, --p (0 full → 1 slim bar) and --fade per scroll.
-   It sits just under the header while the header shows, and at the very top when it's away. */
+/* Sticky IT card. JS (heroApply) sets its sticky top (a 10px gap under the header, or under the top
+   of the screen once the header is gone), height, --p (0 full → 1 slim bar) and --fade per scroll.
+   The drop shadow grows in as it becomes the slim bar. */
 .hero {
-  position: sticky; z-index: 20; top: calc(var(--safe-top) + 8px);
-  transition: top 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
-  box-shadow: 0 14px 30px -18px rgba(0, 0, 0, calc(var(--p, 0) * 0.9));
+  position: sticky; z-index: 20; top: calc(var(--hdr-h) + 10px);
+  /* Below the bar, plus a softer one reaching up into the gap above it. */
+  box-shadow: 0 14px 30px -8px rgba(0, 0, 0, calc(var(--p, 0) * 0.65)), 0 3px 10px rgba(0, 0, 0, calc(var(--p, 0) * 0.4)),
+    0 -8px 18px -4px rgba(0, 0, 0, calc(var(--p, 0) * 0.55));
 }
-body:not(.hdr-hide) .hero { top: calc(var(--hdr-h) + 4px); }
 /* Darkens the card as it slims so text behind doesn't show through. Its radius is the card's
    minus the 1px border, so the corners stay inside the border line. */
 .hero::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: calc(var(--radius) - 1px); background: var(--bg); opacity: calc(var(--p, 0) * 0.75); pointer-events: none; }
-/* The strip above the slim bar (the notch area plus the small gap), so page content doesn't
-   scroll visibly above it while the header is away. The header covers it when it shows. */
+/* Covers the phone's status-bar area (the notch inset; zero elsewhere) once the header is gone, so
+   page content doesn't scroll under the clock and battery icons. The gap below it stays open. */
 .top-scrim {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 19; height: calc(var(--safe-top) + 8px);
+  position: fixed; top: 0; left: 0; right: 0; z-index: 19; height: var(--safe-top);
   background: var(--bg); opacity: var(--bar-p, 0); pointer-events: none;
 }
 .hero .hero-name, .hero .timer { width: fit-content; max-width: 100%; will-change: transform; }
@@ -182,7 +183,8 @@ body:not(.hdr-hide) .hero { top: calc(var(--hdr-h) + 4px); }
    into the slim bar. "clip" ends a name that's still too long for the bar in "…". */
 .hero .hero-name { white-space: nowrap; overflow-wrap: normal; }
 .hero .hero-name.clip { overflow: hidden; text-overflow: ellipsis; }
-/* The slim bar's small label above the name (placed by heroApply; fades in near the end). */
+/* The slim bar's small "Currently IT" label above the name (placed by heroApply; fades and slides
+   in over the last part of the shrink). */
 .hero-bar-label {
   position: absolute; top: 10px; left: 16px; opacity: var(--bar, 0); pointer-events: none;
   font-family: var(--mono); font-size: 0.56rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); line-height: 1;
@@ -194,13 +196,18 @@ body:not(.hdr-hide) .hero { top: calc(var(--hdr-h) + 4px); }
 .hero .stamp { opacity: calc(0.85 * var(--fade, 1)); }
 .hero.compact { cursor: pointer; }
 .hero + .stack > :first-child { margin-top: 16px; }
-@media (prefers-reduced-motion: reduce) { .hero, .topbar { transition: none; } }
+
 @media (min-width: 860px) { .hero { padding: 40px 44px 32px; } }
 .reticle { position: absolute; width: 18px; height: 18px; border: 0 solid rgba(var(--accent-rgb), 0.75); }
 .reticle.tl { top: 10px; left: 10px; border-top-width: 2px; border-left-width: 2px; }
 .reticle.tr { top: 10px; right: 10px; border-top-width: 2px; border-right-width: 2px; }
 .reticle.bl { bottom: 10px; left: 10px; border-bottom-width: 2px; border-left-width: 2px; }
 .reticle.br { bottom: 10px; right: 10px; border-bottom-width: 2px; border-right-width: 2px; }
+/* Rounded brackets: an 8px curve, 10px inside the card's 16px corners, so they trace its outline. */
+.reticle.tl { border-top-left-radius: 8px; }
+.reticle.tr { border-top-right-radius: 8px; }
+.reticle.bl { border-bottom-left-radius: 8px; }
+.reticle.br { border-bottom-right-radius: 8px; }
 .hero-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .case-no { font-size: 0.72rem; color: var(--dim); letter-spacing: 0.12em; }
 .hero-name {

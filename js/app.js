@@ -21,7 +21,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 // Shown in the footer so you can check which version a device is running.
 // Format: yy.mm.nn, the year and month of the release plus a counter that starts at 01 each month
 // (26.12.01, 26.12.02, … then 27.01.01). Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = "26.12.07";
+const APP_VERSION = "26.12.08";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -548,22 +548,29 @@ function renderMain() {
   if (!S.pushSynced) { S.pushSynced = true; syncPush(); setTimeout(maybePromptBrief, 1500); }
 }
 
-// ── Scroll chrome: hiding header + shrinking IT card ─────────
-// The header is fixed at the top. Scrolling down slides it away; scrolling up (even a little,
-// anywhere on the page) slides it back. The IT card is sticky: once it reaches the top it shrinks,
-// in step with the scroll, into a slim bar (name on the left, timer on the right) while everything
-// else in it fades. Its height loss is given back as bottom margin, so the page below keeps
-// scrolling 1:1 under the finger. Tapping the slim bar scrolls back to the top.
-const SC = { y: 0, acc: 0, hide: false, m: null, raf: 0 };
+// ── Scroll chrome: header that follows the scroll + shrinking IT card ─────────
+// The header is fixed at the top and moves with the scroll, pixel for pixel: scrolling down pushes
+// it up and out of view, scrolling up pulls it back in, and stopping halfway leaves it halfway.
+// The IT card is sticky, always a small gap (STICK_GAP) below the header's bottom edge, or below the
+// top of the screen once the header is gone. While the header leaves, the card simply scrolls
+// with the page; after that it shrinks, in step with the scroll, into a slim bar (name on the
+// left, timer on the right) while everything else in it fades. Its bottom edge always tracks the
+// page below it, and the lost height comes back as bottom margin, so nothing jumps.
+// Everything runs in the scroll event itself (not a frame later), so it never lags the finger.
+// Tapping the slim bar scrolls back to the top.
+const SC = { y: 0, off: 0, m: null };
+const STICK_GAP = 10;
 
 function heroMeasure() {
   const bar = document.querySelector(".topbar");
-  if (bar) document.documentElement.style.setProperty("--hdr-h", `${bar.offsetHeight}px`);
+  SC.hdr = bar?.offsetHeight || 0;
+  SC.safe = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--safe-top")) || 0;
+  if (bar) document.documentElement.style.setProperty("--hdr-h", `${SC.hdr}px`);
   const hero = document.querySelector(".hero"), anchor = document.getElementById("hero-anchor");
   if (!hero || !anchor) { SC.m = null; return; }
   const nm = hero.querySelector(".hero-name"), tm = hero.querySelector(".timer");
   const lb = hero.querySelector(".hero-bar-label");
-  hero.style.height = hero.style.marginBottom = hero.style.paddingTop = hero.style.paddingBottom = "";
+  hero.style.height = hero.style.marginBottom = hero.style.paddingTop = hero.style.paddingBottom = hero.style.top = "";
   nm.style.transform = tm.style.transform = nm.style.fontSize = nm.style.maxWidth = "";
   nm.classList.remove("clip");
   // The name stays on one line: a long one gets a smaller font to fit the card (never below 18px,
@@ -580,8 +587,12 @@ function heroMeasure() {
     hero, nm, tm, lb, fullClip, room0: room,
     H: hero.offsetHeight, pt: parseFloat(cs.paddingTop), pb: parseFloat(cs.paddingBottom),
     top: anchor.getBoundingClientRect().top + window.scrollY,
-    stick: (bar?.offsetHeight || 0) + 4, // the card's sticky top while the header shows (see CSS)
     nF: parseFloat(getComputedStyle(nm).fontSize), tF: parseFloat(getComputedStyle(tm).fontSize),
+    // Positions in the full card. As the top padding folds away, these move up by the same amount,
+    // so they're computed rather than re-measured mid-scroll (which would lag a frame).
+    nx: nm.offsetLeft, ny: nm.offsetTop, nh: nm.offsetHeight, nsw: nm.scrollWidth,
+    tx: tm.offsetLeft, ty: tm.offsetTop, th: tm.offsetHeight,
+    lh: lb.offsetHeight,
   };
 }
 
@@ -589,13 +600,22 @@ function heroApply() {
   const m = SC.m;
   if (!m || !m.hero.isConnected) return;
   const { hero, nm, tm, H } = m;
+  // Reads first (the timer's width changes every second), then writes, so a frame lays out once.
+  const W = hero.clientWidth, tw = tm.offsetWidth;
   const wide = window.innerWidth >= 860, hc = wide ? 64 : 56, pad = wide ? 24 : 16;
-  // 0 = full card, 1 = slim bar. Shrinking starts with the first scroll from the top (the card
-  // sits right under the header, which is where it sticks while the header shows).
-  const p = Math.min(1, Math.max(0, (window.scrollY - Math.max(0, m.top - m.stick)) / (H - hc)));
+  const y = Math.max(0, window.scrollY);
+  // Sticky top: a small gap below the header's (moving) bottom edge, or below the top of the
+  // screen (under the notch) once the header has left.
+  const top = Math.max(SC.safe + STICK_GAP, SC.hdr - SC.off + STICK_GAP);
+  // 0 = full card, 1 = slim bar: how far the card has been pushed past where it would scroll to,
+  // which keeps its bottom edge exactly on the page below it.
+  const p = Math.min(1, Math.max(0, (y + top - m.top) / (H - hc)));
   const h = H - (H - hc) * p;
+  hero.style.top = `${top}px`;
   hero.style.height = `${h}px`;
-  hero.style.marginBottom = `${H - h}px`;
+  // Give back the lost height as margin. The +16 is the next card's top margin: touching vertical
+  // margins merge (the larger wins), so without it that 16px gap would vanish mid-shrink.
+  hero.style.marginBottom = p ? `${H - h + 16}px` : "";
   // Fold the padding away too, or it would stop the card from getting as slim as the bar.
   hero.style.paddingTop = p ? `${m.pt * (1 - p)}px` : "";
   hero.style.paddingBottom = p ? `${m.pb * (1 - p)}px` : "";
@@ -604,46 +624,51 @@ function heroApply() {
   hero.style.setProperty("--fade", Math.max(0, 1 - p * 2.2).toFixed(3));
   hero.classList.toggle("compact", p > 0.98);
 
-  // The timer glides to the right, scaling down to bar size.
-  const W = hero.clientWidth;
-  const sT = (wide ? 24 : 20) / m.tF;
-  const tw = tm.offsetWidth, th = tm.offsetHeight, nh = nm.offsetHeight;
+  // The timer glides to the right, scaling down to bar size. (Its layout position rises with the
+  // folding top padding: m.pt * p.)
+  const lift = m.pt * p;
+  const sT = (wide ? 24 : 20) / m.tF, th = m.th, nh = m.nh;
   const lerp = (a, b) => a + (b - a) * p;
   const tS = lerp(1, sT);
-  const tX = (W - pad - (tm.offsetLeft + tw)) * p, tY = ((hc - th * sT) / 2 - tm.offsetTop) * p;
+  const tX = (W - pad - (m.tx + tw)) * p, tY = ((hc - th * sT) / 2 - (m.ty - lift)) * p;
   tm.style.transform = p ? `translate(${tX.toFixed(1)}px, ${tY.toFixed(1)}px) scale(${tS.toFixed(4)})` : "";
 
-  // The name glides to the left and shrinks to bar size, sitting just below the "Currently IT" label,
-  // which fades in over the last part of the shrink. If it's too long for the room the timer
+  // The name glides to the left and shrinks to bar size. If it's too long for the room the timer
   // leaves, it shrinks a bit more (to 14px) and then ends in "…".
-  const nW = Math.min(nm.scrollWidth, m.room0), nF = parseFloat(getComputedStyle(nm).fontSize);
+  const nW = Math.min(m.nsw, m.room0), nF = m.nF;
   const room = Math.max(60, W - 2 * pad - tw * sT - 22);
   const sN = Math.max(14 / nF, Math.min((wide ? 20 : 17) / nF, room / nW));
-  const cut = m.fullClip || nm.scrollWidth * sN > room;
+  const cut = m.fullClip || m.nsw * sN > room;
   nm.classList.toggle("clip", m.fullClip || (cut && p > 0));
   nm.style.maxWidth = cut && p ? `${(lerp(nW, Math.min(nW, room / sN))).toFixed(1)}px` : "";
-  const nameMid = hc / 2 + 6; // a little below center, leaving room for the label above
-  const nX = (pad - nm.offsetLeft) * p, nY = (nameMid - (nh * sN) / 2 - nm.offsetTop) * p;
-  nm.style.transform = p ? `translate(${nX.toFixed(1)}px, ${nY.toFixed(1)}px) scale(${lerp(1, sN).toFixed(4)})` : "";
+  // A small "Currently IT" label fades (and slides) in above the name over the last part of the
+  // shrink, while the card's own top label fades away with the rest. The pair is centered in the bar.
+  const gapLN = 4;
+  const nameTop = (hc - (m.lh + gapLN + nh * sN)) / 2 + m.lh + gapLN;
+  const nX = (pad - m.nx) * p, nY = (nameTop - (m.ny - lift)) * p;
+  const q = Math.min(1, Math.max(0, (p - 0.55) / 0.4));
   m.lb.style.left = `${pad}px`;
-  m.lb.style.top = `${(nameMid - (nh * sN) / 2 - 12).toFixed(1)}px`;
-  hero.style.setProperty("--bar", Math.min(1, Math.max(0, (p - 0.6) / 0.35)).toFixed(3));
+  m.lb.style.top = `${(nameTop - gapLN - m.lh).toFixed(1)}px`;
+  m.lb.style.transform = q < 1 ? `translateY(${((1 - q) * 6).toFixed(1)}px)` : "";
+  hero.style.setProperty("--bar", q.toFixed(3));
+  nm.style.transform = p ? `translate(${nX.toFixed(1)}px, ${nY.toFixed(1)}px) scale(${lerp(1, sN).toFixed(4)})` : "";
 }
 
 function scrollChrome() {
-  SC.raf = 0;
-  const y = Math.max(0, window.scrollY), dy = y - SC.y;
+  // The page can't scroll past its end, but iPhones bounce beyond both ends; clamp to the real range.
+  const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+  const y = Math.min(maxY, Math.max(0, window.scrollY)), dy = y - SC.y;
   SC.y = y;
-  const hdr = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hdr-h")) || 64;
-  // Small moves are ignored so a jittery finger doesn't flicker the header.
-  if (y < hdr || S.menu) { SC.hide = false; SC.acc = 0; }
-  else if (dy > 0) { SC.acc = Math.max(0, SC.acc) + dy; if (SC.acc > 10) SC.hide = true; }
-  else if (dy < 0) { SC.acc = Math.min(0, SC.acc) + dy; if (SC.acc < -10) SC.hide = false; }
-  document.body.classList.toggle("hdr-hide", SC.hide);
+  // Header offset follows the scroll (0 = fully shown, SC.hdr = fully hidden). It can't be hidden
+  // further than the page has scrolled, so near the top it's always attached. Frozen while the
+  // player menu (which hangs from it) is open.
+  if (!S.menu) SC.off = Math.min(SC.hdr, y, Math.max(0, SC.off + dy));
+  const bar = document.querySelector(".topbar");
+  if (bar) bar.style.transform = SC.off ? `translate3d(0, ${-SC.off}px, 0)` : "";
   document.body.classList.toggle("scrolled", y > 4);
   heroApply();
 }
-window.addEventListener("scroll", () => { if (!SC.raf) SC.raf = requestAnimationFrame(scrollChrome); }, { passive: true });
+window.addEventListener("scroll", scrollChrome, { passive: true });
 window.addEventListener("resize", () => { if (S.screen === "main") { heroMeasure(); scrollChrome(); } });
 document.fonts?.ready?.then(() => { if (S.screen === "main") { heroMeasure(); scrollChrome(); } });
 
