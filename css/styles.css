@@ -87,18 +87,28 @@ body.mode-it::after {
 #app { position: relative; z-index: 2; }
 .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px 48px; }
 .stack > * + * { margin-top: 16px; }
-.cols { display: grid; gap: 16px; grid-template-columns: 1fr; margin-top: 16px; }
+.cols { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); margin-top: 16px; } /* minmax(0, …): long names can't widen a column past the screen */
 @media (min-width: 860px) {
-  .cols { grid-template-columns: 1fr 1.15fr; }
+  .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); }
   .wrap { padding: 0 24px 64px; }
 }
 
 /* ── Top bar ────────────────────────────────────────────────── */
+/* Its own fixed bar: slides away while scrolling down, back in on any scroll up (see scrollChrome). */
+:root { --safe-top: env(safe-area-inset-top, 0px); --hdr-h: 72px; }
 .topbar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 30;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  max-width: 1040px; margin: 0 auto; padding: 18px 16px;
+  padding: 14px max(16px, calc((100vw - 1040px) / 2 + 16px));
+  background: rgba(5, 7, 10, 0.72); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
+  border-bottom: 1px solid transparent;
+  transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.2s ease, background 0.2s ease;
 }
-@media (min-width: 860px) { .topbar { padding: 22px 24px; } }
+@media (min-width: 860px) { .topbar { padding: 18px max(24px, calc((100vw - 1040px) / 2 + 24px)); } }
+body.scrolled .topbar { border-bottom-color: var(--line-2); background: rgba(5, 7, 10, 0.86); }
+body.hdr-hide .topbar { transform: translateY(-100%); }
+/* Room for the fixed header above the page. */
+.topbar ~ .wrap { padding-top: calc(var(--hdr-h) + 4px); }
 .brand {
   font-family: var(--display); font-weight: 700; font-size: 1.05rem; letter-spacing: 0.06em;
   display: flex; align-items: center; gap: 10px; white-space: nowrap;
@@ -150,6 +160,41 @@ body.mode-it::after {
 
 /* ── Hero ───────────────────────────────────────────────────── */
 .hero { padding: 30px 26px 24px; overflow: hidden; }
+/* Sticky IT card. JS (heroApply) sets its height, --p (0 full → 1 slim bar) and --fade per scroll.
+   It sits just under the header while the header shows, and at the very top when it's away. */
+.hero {
+  position: sticky; z-index: 20; top: calc(var(--safe-top) + 8px);
+  transition: top 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+  box-shadow: 0 14px 30px -18px rgba(0, 0, 0, calc(var(--p, 0) * 0.9));
+}
+body:not(.hdr-hide) .hero { top: calc(var(--hdr-h) + 4px); }
+/* Darkens the card as it slims so text behind doesn't show through. Its radius is the card's
+   minus the 1px border, so the corners stay inside the border line. */
+.hero::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: calc(var(--radius) - 1px); background: var(--bg); opacity: calc(var(--p, 0) * 0.75); pointer-events: none; }
+/* The strip above the slim bar (the notch area plus the small gap), so page content doesn't
+   scroll visibly above it while the header is away. The header covers it when it shows. */
+.top-scrim {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 19; height: calc(var(--safe-top) + 8px);
+  background: var(--bg); opacity: var(--bar-p, 0); pointer-events: none;
+}
+.hero .hero-name, .hero .timer { width: fit-content; max-width: 100%; will-change: transform; }
+/* One line always (heroMeasure shrinks the font of a long name to fit), so the same name can glide
+   into the slim bar. "clip" ends a name that's still too long for the bar in "…". */
+.hero .hero-name { white-space: nowrap; overflow-wrap: normal; }
+.hero .hero-name.clip { overflow: hidden; text-overflow: ellipsis; }
+/* The slim bar's small label above the name (placed by heroApply; fades in near the end). */
+.hero-bar-label {
+  position: absolute; top: 10px; left: 16px; opacity: var(--bar, 0); pointer-events: none;
+  font-family: var(--mono); font-size: 0.56rem; letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted); line-height: 1;
+}
+@media (min-width: 860px) { .hero-bar-label { font-size: 0.6rem; } }
+.hero .hero-name { transform-origin: left top; }
+.hero .timer { transform-origin: right top; }
+.hero .hero-top, .hero .hero-sub, .hero .hero-meta, .hero .reticle { opacity: var(--fade, 1); }
+.hero .stamp { opacity: calc(0.85 * var(--fade, 1)); }
+.hero.compact { cursor: pointer; }
+.hero + .stack > :first-child { margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) { .hero, .topbar { transition: none; } }
 @media (min-width: 860px) { .hero { padding: 40px 44px 32px; } }
 .reticle { position: absolute; width: 18px; height: 18px; border: 0 solid rgba(var(--accent-rgb), 0.75); }
 .reticle.tl { top: 10px; left: 10px; border-top-width: 2px; border-left-width: 2px; }
@@ -215,9 +260,9 @@ body.mode-it::after {
 
 /* ── Targets (IT mode) ──────────────────────────────────────── */
 .targets-card { border-color: rgba(var(--red-rgb), 0.45); }
-.targets { display: grid; gap: 10px; grid-template-columns: 1fr; }
-@media (min-width: 620px) { .targets { grid-template-columns: 1fr 1fr; } }
-@media (min-width: 900px) { .targets { grid-template-columns: 1fr 1fr 1fr; } }
+.targets { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 620px) { .targets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 900px) { .targets { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .target {
   display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 12px;
   border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.02);
@@ -304,6 +349,27 @@ body.mode-it::after {
 }
 @media (min-width: 860px) { .map-slot { height: 400px; } }
 .map { width: 100%; height: 100%; background: #0b0f14; }
+.map-full-btn {
+  position: absolute; top: 10px; right: 10px; z-index: 1000; width: 34px; height: 34px; display: grid; place-items: center;
+  border-radius: 8px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); cursor: pointer;
+}
+.map-full-btn:hover { border-color: rgba(var(--accent-rgb), 0.6); }
+.map-full-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Full screen map: a layer over the whole app (the map element moves into it). */
+.map-full {
+  position: fixed; inset: 0; z-index: 48; display: flex; flex-direction: column; background: var(--bg);
+  padding: var(--safe-top) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  animation: map-full-in 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes map-full-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: none; } }
+.map-full-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line-2); }
+.map-full-bar b { font-family: var(--display); font-weight: 600; font-size: 0.82rem; letter-spacing: 0.14em; text-transform: uppercase; }
+.map-full-bar .head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+.map-full-bar .btn { height: 34px; gap: 6px; }
+.map-full-bar .btn svg { width: 14px; height: 14px; flex: none; }
+.map-full-slot { position: relative; flex: 1; min-height: 0; isolation: isolate; }
+html.map-open, html.map-open body { overflow: hidden; }
+@media (prefers-reduced-motion: reduce) { .map-full { animation: none; } }
 .map-msg { color: var(--dim); padding: 20px; margin: 0; font-size: 0.9rem; }
 /* Map pins: the FILL shows role (teal = player, red = current tagger);
    the outer RING shows check-in recency (set by .fresh / .late / .stale below). */
@@ -350,7 +416,7 @@ body.mode-it::after {
 .admin-card > summary { list-style: none; cursor: pointer; margin: 0; }
 .admin-card > summary::-webkit-details-marker { display: none; }
 .admin-card[open] > summary { margin-bottom: 16px; }
-.admin-grid { display: grid; gap: 20px; grid-template-columns: 1fr; }
+.admin-grid { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 860px) { .admin-grid { grid-template-columns: 1.3fr 1fr 1fr; } }
 .admin-block h3 {
   margin: 0 0 10px; font-family: var(--mono); font-weight: 500; font-size: 0.72rem;
@@ -445,14 +511,14 @@ body.demo .wrap { padding-bottom: 96px; }
 /* ── Installed app (PWA): keep content clear of the status bar / home indicator ── */
 /* Kept last so it overrides the regular padding above. env() is 0 in a normal browser tab. */
 body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
-.topbar { padding-top: max(18px, env(safe-area-inset-top)); }
+.topbar { padding-top: max(14px, calc(env(safe-area-inset-top) + 6px)); }
 .wrap { padding-bottom: max(48px, calc(env(safe-area-inset-bottom) + 24px)); }
 body.demo .wrap { padding-bottom: max(96px, calc(env(safe-area-inset-bottom) + 80px)); }
 .gate-wrap { padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(24px, env(safe-area-inset-bottom)); }
 .demo-bar { bottom: max(12px, env(safe-area-inset-bottom)); }
 .toast { bottom: max(24px, calc(env(safe-area-inset-bottom) + 12px)); }
 .overlay { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-@media (min-width: 860px) { .topbar { padding-top: max(22px, env(safe-area-inset-top)); } .wrap { padding-bottom: max(64px, calc(env(safe-area-inset-bottom) + 24px)); } }
+@media (min-width: 860px) { .topbar { padding-top: max(18px, calc(env(safe-area-inset-top) + 6px)); } .wrap { padding-bottom: max(64px, calc(env(safe-area-inset-bottom) + 24px)); } }
 
 /* ── Admin console: wider layout for the logger ── */
 @media (min-width: 860px) { .admin-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .admin-wide { grid-column: span 2; } }
@@ -484,6 +550,9 @@ input[type="datetime-local"]::-webkit-calendar-picker-indicator { filter: invert
 .loc-main .loc-name { flex: none; }
 .loc-place { color: var(--dim); font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .map-card .card-head h2 .badge { margin-left: 8px; vertical-align: 2px; letter-spacing: 0.08em; }
+/* Keep "Field map" on one line; if the buttons don't fit beside it, they move to their own row. */
+.map-card .card-head { flex-wrap: wrap; align-items: center; row-gap: 10px; }
+.map-card .card-head h2 { white-space: nowrap; }
 
 /* ── Field map header buttons (Fit all + Check in) ── */
 .card-head .head-actions { display: flex; gap: 8px; flex: none; }
@@ -531,7 +600,7 @@ button.agent-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
 
 .menu-scrim { position: fixed; inset: 0; z-index: 44; background: rgba(2, 4, 7, 0.45); animation: fade 0.18s ease; -webkit-tap-highlight-color: transparent; }
 .me-menu {
-  position: absolute; z-index: 45; width: min(300px, calc(100vw - 24px));
+  position: fixed; z-index: 45; width: min(300px, calc(100vw - 24px));
   background: rgba(14, 19, 26, 0.96); border: 1px solid var(--line-2); border-radius: 18px;
   -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
   box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(0, 0, 0, 0.3);

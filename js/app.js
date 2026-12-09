@@ -21,7 +21,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 // Shown in the footer so you can check which version a device is running.
 // Format: yy.mm.nn, the year and month of the release plus a counter that starts at 01 each month
 // (26.12.01, 26.12.02, … then 27.01.01). Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = "26.12.06";
+const APP_VERSION = "26.12.07";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -340,6 +340,8 @@ const ICON = {
   pin: svg('<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>'),
   key: svg('<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>'),
   exit: svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>'),
+  expand: svg('<path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/>', 18),
+  shrink: svg('<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/>', 18),
 };
 
 // ── Player menu (opens from your name, top right) ──
@@ -360,7 +362,7 @@ function renderMenu() {
   if (!S.menu || S.screen !== "main" || !S.me || !btn) { $menu.innerHTML = ""; btn?.setAttribute("aria-expanded", "false"); return; }
   const isIt = S.game ? derive(S.game).it === S.me : false;
   const r = btn.getBoundingClientRect();
-  const top = r.bottom + window.scrollY + 10;
+  const top = r.bottom + 10; // the menu is fixed, like the header it opens from
   const right = Math.max(12, document.documentElement.clientWidth - r.right);
   $menu.innerHTML = `
     <div class="menu-scrim" data-act="menu-close"></div>
@@ -453,8 +455,9 @@ function renderMain() {
   document.title = isIt ? "● YOU ARE IT — TAG//OPS" : "TAG//OPS";
 
   const hero = `
-    <section class="card hero">
+    <section class="card hero" data-act="hero">
       <span class="reticle tl"></span><span class="reticle tr"></span><span class="reticle bl"></span><span class="reticle br"></span>
+      <span class="hero-bar-label" aria-hidden="true">Currently IT</span>
       <div class="hero-top">
         <span class="eyebrow"><span class="pulse"></span>${isIt ? "Priority alert · You are the tagger" : "Live feed · Current tagger"}</span>
         <span class="case-no mono">CASE TAG-${String(d.log.length + 1).padStart(3, "0")}</span>
@@ -486,8 +489,10 @@ function renderMain() {
         <span class="dot"></span><span class="lbl">Agent</span><b>${esc(name(me))}</b>${ICON.chevron}
       </button>
     </header>
+    <div class="top-scrim" aria-hidden="true"></div>
     <main class="wrap">
-      <div class="stack">${hero}${pendingHTML(p)}${targets}</div>
+      <div id="hero-anchor"></div>${hero}
+      <div class="stack">${pendingHTML(p)}${targets}</div>
       <div class="cols">
         <section class="card">
           <div class="card-head">
@@ -510,11 +515,13 @@ function renderMain() {
         <div class="card-head">
           <h2>Field map${mapEnabled() ? "" : ' <span class="badge badge-audit" title="Turned off in the Command console. Players can\'t see the map; check-ins are still recorded.">Hidden from players</span>'}</h2>
           <span class="head-actions">
-            <button class="btn btn-sm" data-act="fit-map">Fit all</button>
+            <button class="btn btn-sm" data-act="fit-map">Recenter</button>
             ${checkinBtn()}
           </span>
         </div>
-        <div id="map-slot" class="map-slot"></div>
+        <div id="map-slot" class="map-slot">
+          <button type="button" class="map-full-btn" data-act="map-full" aria-label="Full screen map" title="Full screen">${ICON.expand}</button>
+        </div>
         <ul class="list loc-list" id="loc-list">${locListHTML(d)}</ul>
         <p class="lb-note map-legend">
           <span><i class="dot-fresh"></i>Under ${CHECKIN_HOURS}h</span>
@@ -536,8 +543,109 @@ function renderMain() {
   mountMap();
   mountTimeline(d);
   webApply();
+  heroMeasure();
+  scrollChrome();
   if (!S.pushSynced) { S.pushSynced = true; syncPush(); setTimeout(maybePromptBrief, 1500); }
 }
+
+// ── Scroll chrome: hiding header + shrinking IT card ─────────
+// The header is fixed at the top. Scrolling down slides it away; scrolling up (even a little,
+// anywhere on the page) slides it back. The IT card is sticky: once it reaches the top it shrinks,
+// in step with the scroll, into a slim bar (name on the left, timer on the right) while everything
+// else in it fades. Its height loss is given back as bottom margin, so the page below keeps
+// scrolling 1:1 under the finger. Tapping the slim bar scrolls back to the top.
+const SC = { y: 0, acc: 0, hide: false, m: null, raf: 0 };
+
+function heroMeasure() {
+  const bar = document.querySelector(".topbar");
+  if (bar) document.documentElement.style.setProperty("--hdr-h", `${bar.offsetHeight}px`);
+  const hero = document.querySelector(".hero"), anchor = document.getElementById("hero-anchor");
+  if (!hero || !anchor) { SC.m = null; return; }
+  const nm = hero.querySelector(".hero-name"), tm = hero.querySelector(".timer");
+  const lb = hero.querySelector(".hero-bar-label");
+  hero.style.height = hero.style.marginBottom = hero.style.paddingTop = hero.style.paddingBottom = "";
+  nm.style.transform = tm.style.transform = nm.style.fontSize = nm.style.maxWidth = "";
+  nm.classList.remove("clip");
+  // The name stays on one line: a long one gets a smaller font to fit the card (never below 18px,
+  // past which it ends in "…"). One line is what lets the same name glide into the slim bar.
+  const room = hero.clientWidth - parseFloat(getComputedStyle(hero).paddingLeft) - parseFloat(getComputedStyle(hero).paddingRight);
+  if (nm.scrollWidth > room) {
+    const f = parseFloat(getComputedStyle(nm).fontSize);
+    nm.style.fontSize = `${Math.max(18, Math.floor(f * room / nm.scrollWidth))}px`;
+  }
+  const fullClip = nm.scrollWidth > room + 1;
+  nm.classList.toggle("clip", fullClip);
+  const cs = getComputedStyle(hero);
+  SC.m = {
+    hero, nm, tm, lb, fullClip, room0: room,
+    H: hero.offsetHeight, pt: parseFloat(cs.paddingTop), pb: parseFloat(cs.paddingBottom),
+    top: anchor.getBoundingClientRect().top + window.scrollY,
+    stick: (bar?.offsetHeight || 0) + 4, // the card's sticky top while the header shows (see CSS)
+    nF: parseFloat(getComputedStyle(nm).fontSize), tF: parseFloat(getComputedStyle(tm).fontSize),
+  };
+}
+
+function heroApply() {
+  const m = SC.m;
+  if (!m || !m.hero.isConnected) return;
+  const { hero, nm, tm, H } = m;
+  const wide = window.innerWidth >= 860, hc = wide ? 64 : 56, pad = wide ? 24 : 16;
+  // 0 = full card, 1 = slim bar. Shrinking starts with the first scroll from the top (the card
+  // sits right under the header, which is where it sticks while the header shows).
+  const p = Math.min(1, Math.max(0, (window.scrollY - Math.max(0, m.top - m.stick)) / (H - hc)));
+  const h = H - (H - hc) * p;
+  hero.style.height = `${h}px`;
+  hero.style.marginBottom = `${H - h}px`;
+  // Fold the padding away too, or it would stop the card from getting as slim as the bar.
+  hero.style.paddingTop = p ? `${m.pt * (1 - p)}px` : "";
+  hero.style.paddingBottom = p ? `${m.pb * (1 - p)}px` : "";
+  hero.style.setProperty("--p", p.toFixed(3));
+  document.documentElement.style.setProperty("--bar-p", p.toFixed(3)); // the strip above the bar (.top-scrim)
+  hero.style.setProperty("--fade", Math.max(0, 1 - p * 2.2).toFixed(3));
+  hero.classList.toggle("compact", p > 0.98);
+
+  // The timer glides to the right, scaling down to bar size.
+  const W = hero.clientWidth;
+  const sT = (wide ? 24 : 20) / m.tF;
+  const tw = tm.offsetWidth, th = tm.offsetHeight, nh = nm.offsetHeight;
+  const lerp = (a, b) => a + (b - a) * p;
+  const tS = lerp(1, sT);
+  const tX = (W - pad - (tm.offsetLeft + tw)) * p, tY = ((hc - th * sT) / 2 - tm.offsetTop) * p;
+  tm.style.transform = p ? `translate(${tX.toFixed(1)}px, ${tY.toFixed(1)}px) scale(${tS.toFixed(4)})` : "";
+
+  // The name glides to the left and shrinks to bar size, sitting just below the "Currently IT" label,
+  // which fades in over the last part of the shrink. If it's too long for the room the timer
+  // leaves, it shrinks a bit more (to 14px) and then ends in "…".
+  const nW = Math.min(nm.scrollWidth, m.room0), nF = parseFloat(getComputedStyle(nm).fontSize);
+  const room = Math.max(60, W - 2 * pad - tw * sT - 22);
+  const sN = Math.max(14 / nF, Math.min((wide ? 20 : 17) / nF, room / nW));
+  const cut = m.fullClip || nm.scrollWidth * sN > room;
+  nm.classList.toggle("clip", m.fullClip || (cut && p > 0));
+  nm.style.maxWidth = cut && p ? `${(lerp(nW, Math.min(nW, room / sN))).toFixed(1)}px` : "";
+  const nameMid = hc / 2 + 6; // a little below center, leaving room for the label above
+  const nX = (pad - nm.offsetLeft) * p, nY = (nameMid - (nh * sN) / 2 - nm.offsetTop) * p;
+  nm.style.transform = p ? `translate(${nX.toFixed(1)}px, ${nY.toFixed(1)}px) scale(${lerp(1, sN).toFixed(4)})` : "";
+  m.lb.style.left = `${pad}px`;
+  m.lb.style.top = `${(nameMid - (nh * sN) / 2 - 12).toFixed(1)}px`;
+  hero.style.setProperty("--bar", Math.min(1, Math.max(0, (p - 0.6) / 0.35)).toFixed(3));
+}
+
+function scrollChrome() {
+  SC.raf = 0;
+  const y = Math.max(0, window.scrollY), dy = y - SC.y;
+  SC.y = y;
+  const hdr = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--hdr-h")) || 64;
+  // Small moves are ignored so a jittery finger doesn't flicker the header.
+  if (y < hdr || S.menu) { SC.hide = false; SC.acc = 0; }
+  else if (dy > 0) { SC.acc = Math.max(0, SC.acc) + dy; if (SC.acc > 10) SC.hide = true; }
+  else if (dy < 0) { SC.acc = Math.min(0, SC.acc) + dy; if (SC.acc < -10) SC.hide = false; }
+  document.body.classList.toggle("hdr-hide", SC.hide);
+  document.body.classList.toggle("scrolled", y > 4);
+  heroApply();
+}
+window.addEventListener("scroll", () => { if (!SC.raf) SC.raf = requestAnimationFrame(scrollChrome); }, { passive: true });
+window.addEventListener("resize", () => { if (S.screen === "main") { heroMeasure(); scrollChrome(); } });
+document.fonts?.ready?.then(() => { if (S.screen === "main") { heroMeasure(); scrollChrome(); } });
 
 // ── Field map (Leaflet, loaded on demand) ───────────────────
 // Check-ins are expected about every 12 hours.
@@ -567,12 +675,42 @@ function loadLeaflet() {
   return S.leaflet;
 }
 
+// Full screen map: a layer on <body> (outside #app, so live re-renders leave it alone) that the
+// same map element moves into. A CSS overlay rather than the Fullscreen API, which iPhones lack.
+function mapFullLayer() {
+  let el = document.getElementById("map-full");
+  if (S.mapFull && !el) {
+    el = document.body.appendChild(Object.assign(document.createElement("div"), { id: "map-full", className: "map-full" }));
+    el.setAttribute("role", "dialog");
+    el.setAttribute("aria-label", "Field map, full screen");
+    el.innerHTML = `
+      <div class="map-full-bar">
+        <b>Field map</b>
+        <span class="head-actions">
+          <button type="button" class="btn btn-sm" data-act="fit-map">Recenter</button>
+          <button type="button" class="btn btn-sm" data-act="map-full" aria-label="Exit full screen">${ICON.shrink}<span>Exit</span></button>
+        </span>
+      </div>
+      <div class="map-full-slot"></div>`;
+  } else if (!S.mapFull && el) el.remove();
+  document.documentElement.classList.toggle("map-open", !!S.mapFull);
+  return el?.querySelector(".map-full-slot");
+}
+function setMapFull(on) {
+  S.mapFull = on;
+  mountMap();
+  if (S.map) requestAnimationFrame(() => S.map.invalidateSize({ pan: false }));
+  (on ? document.querySelector('#map-full [data-act="map-full"]') : document.querySelector('#map-slot [data-act="map-full"]'))?.focus({ preventScroll: true });
+}
+
 function mountMap() {
-  const slot = document.getElementById("map-slot");
-  if (!slot) { S.fitSig = null; return; } // map hidden: refit when it comes back
+  let slot = document.getElementById("map-slot");
+  if (!slot) { S.fitSig = null; if (S.mapFull) { S.mapFull = false; mapFullLayer(); } return; } // map hidden: refit when it comes back
+  const full = mapFullLayer();
+  if (S.mapFull) slot = full;
   // The map element is created once and moved into each re-render, so Leaflet keeps its state.
   if (!S.mapEl) { S.mapEl = document.createElement("div"); S.mapEl.className = "map"; }
-  slot.appendChild(S.mapEl);
+  if (S.mapEl.parentNode !== slot) slot.prepend(S.mapEl);
   if (S.map) { S.map.invalidateSize(); updateMap(); return; }
   loadLeaflet().then((L) => {
     if (S.map) return;
@@ -675,7 +813,7 @@ function updateMap() {
     pts.push([p.lat, p.lng]);
   }
   // Re-zoom to show everyone whenever the set of check-ins changes (someone new appears,
-  // moves, or stops sharing). "Fit all" does the same on demand after manual panning.
+  // moves, or stops sharing). "Recenter" does the same on demand after manual panning.
   // Each player's check-in arrives from the database separately, a moment apart. Leaflet ignores
   // a new zoom while an earlier zoom animation is still running, so refitting on every arrival
   // could stop partway with only some players in view. Wait until arrivals settle, then fit once.
@@ -2032,6 +2170,8 @@ document.addEventListener("click", (e) => {
     }
     case "web-mode": S.web.mode = S.web.mode === el.dataset.mode ? null : el.dataset.mode; webApply(); break;
     case "web-reset": S.web = { sel: null, mode: null }; webApply(); break;
+    case "map-full": setMapFull(!S.mapFull); break;
+    case "hero": if (el.classList.contains("compact")) window.scrollTo({ top: 0, behavior: "smooth" }); break;
     case "fit-map": clearTimeout(S.fitTimer); Object.values(S.markers).forEach((x) => x.closeTooltip()); fitMap(); break;
     case "loc-focus": focusPlayer(el.dataset.id); break;
     case "admin-switch": {
@@ -2093,6 +2233,8 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "start-form") { e.preventDefault(); submitStart(e.target); }
 });
 document.addEventListener("keydown", (e) => {
+  // Escape leaves the full screen map first.
+  if (e.key === "Escape" && S.mapFull && !S.menu && !$modal.innerHTML.trim()) { e.preventDefault(); setMapFull(false); return; }
   // Escape also clears the Tag web focus (when no dialog or menu is open).
   if (e.key === "Escape" && S.web.sel && !S.menu && !$modal.innerHTML.trim()) { S.web = { sel: null, mode: null }; webApply(); }
   // Tag web players (SVG groups) act as buttons for keyboard users.
@@ -2130,7 +2272,7 @@ function tick() {
   if (S.screen !== "main" || !S.game?.start) return;
   const d = derive(S.game);
   const t = document.getElementById("main-timer");
-  if (t) t.innerHTML = clockHTML(now() - d.since);
+  if (t) { t.innerHTML = clockHTML(now() - d.since); if (SC.m && window.scrollY > 0) heroApply(); } // keep the slim bar's timer right-aligned as digits change
   const lb = document.getElementById("lb-body");
   if (lb) lb.innerHTML = leaderboardHTML(d);
   document.querySelectorAll("[data-ago]").forEach((el) => { el.textContent = ago(+el.dataset.ago); });
