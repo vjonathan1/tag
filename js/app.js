@@ -21,7 +21,7 @@ import { briefState, buildBrief, localParts } from "./briefs.js";
 // Shown in the footer so you can check which version a device is running.
 // Format: yy.mm.nn, the year and month of the release plus a counter that starts at 01 each month
 // (26.12.01, 26.12.02, … then 27.01.01). Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = "26.12.08";
+const APP_VERSION = "26.12.09";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -700,6 +700,29 @@ function loadLeaflet() {
   return S.leaflet;
 }
 
+// Scroll-friendly map. Until you interact with it, the map ignores one-finger swipes and the mouse
+// wheel, so scrolling the page past it never pans or zooms it by accident (the pins are already
+// fitted). Any deliberate interaction unlocks it: tapping or clicking anywhere on it (zoom buttons,
+// a pin, the map itself), pinching, tapping a name in the check-in list, Recenter, or full screen.
+// Once the map has scrolled fully out of view it locks again.
+function mapSetActive(on) {
+  S.mapActive = on;
+  if (!S.map) return;
+  S.map.dragging[on ? "enable" : "disable"]();
+  S.map.scrollWheelZoom[on ? "enable" : "disable"]();
+  S.mapEl.classList.toggle("map-locked", !on);
+}
+function mapLockSetup() {
+  const el = S.mapEl;
+  el.classList.add("map-locked");
+  // A tap fires "click" only when the finger didn't move, so a scroll that starts on the map doesn't unlock it.
+  el.addEventListener("click", () => { if (!S.mapActive) mapSetActive(true); }, true);
+  el.addEventListener("touchstart", (e) => { if (e.touches.length > 1 && !S.mapActive) mapSetActive(true); }, { passive: true, capture: true });
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([e]) => { if (!e.isIntersecting && !S.mapFull && S.mapActive) mapSetActive(false); }).observe(el);
+  }
+}
+
 // Full screen map: a layer on <body> (outside #app, so live re-renders leave it alone) that the
 // same map element moves into. A CSS overlay rather than the Fullscreen API, which iPhones lack.
 function mapFullLayer() {
@@ -723,6 +746,7 @@ function mapFullLayer() {
 }
 function setMapFull(on) {
   S.mapFull = on;
+  if (on) mapSetActive(true);
   mountMap();
   if (S.map) requestAnimationFrame(() => S.map.invalidateSize({ pan: false }));
   (on ? document.querySelector('#map-full [data-act="map-full"]') : document.querySelector('#map-slot [data-act="map-full"]'))?.focus({ preventScroll: true });
@@ -739,7 +763,10 @@ function mountMap() {
   if (S.map) { S.map.invalidateSize(); updateMap(); return; }
   loadLeaflet().then((L) => {
     if (S.map) return;
-    S.map = L.map(S.mapEl, { zoomControl: true, attributionControl: true, worldCopyJump: true }).setView([39.5, -98.35], 4);
+    // Starts locked (see mapSetActive): one-finger swipes and the mouse wheel scroll the page.
+    S.map = L.map(S.mapEl, { zoomControl: true, attributionControl: true, worldCopyJump: true, dragging: false, scrollWheelZoom: false })
+      .setView([39.5, -98.35], 4);
+    mapLockSetup();
     // Standard OpenStreetMap tiles (free, no key; darkened with CSS to match the theme).
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
@@ -868,6 +895,7 @@ function fitMap(pts, animate = true) {
 function focusPlayer(id) {
   const p = S.locs[id], m = S.markers[id];
   if (!S.map || !p || !m) return;
+  mapSetActive(true);
   clearTimeout(S.fitTimer); // don't let a pending auto-fit pull the view away again
   // Bring the map on screen first if the list was scrolled below it (phones).
   const r = S.mapEl.getBoundingClientRect();
@@ -2197,7 +2225,7 @@ document.addEventListener("click", (e) => {
     case "web-reset": S.web = { sel: null, mode: null }; webApply(); break;
     case "map-full": setMapFull(!S.mapFull); break;
     case "hero": if (el.classList.contains("compact")) window.scrollTo({ top: 0, behavior: "smooth" }); break;
-    case "fit-map": clearTimeout(S.fitTimer); Object.values(S.markers).forEach((x) => x.closeTooltip()); fitMap(); break;
+    case "fit-map": mapSetActive(true); clearTimeout(S.fitTimer); Object.values(S.markers).forEach((x) => x.closeTooltip()); fitMap(); break;
     case "loc-focus": focusPlayer(el.dataset.id); break;
     case "admin-switch": {
       if (el.disabled) break;

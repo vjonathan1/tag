@@ -57,18 +57,20 @@ button { font: inherit; }
   background:
     linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 44px 44px,
     linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 44px 44px;
-  -webkit-mask-image: radial-gradient(ellipse 140% 110% at 50% 0%, #000 35%, rgba(0, 0, 0, 0.45) 100%);
-  mask-image: radial-gradient(ellipse 140% 110% at 50% 0%, #000 35%, rgba(0, 0, 0, 0.45) 100%);
+  -webkit-mask-image: radial-gradient(ellipse 150% 130% at 50% 0%, #000 50%, rgba(0, 0, 0, 0.6) 100%);
+  mask-image: radial-gradient(ellipse 150% 130% at 50% 0%, #000 50%, rgba(0, 0, 0, 0.6) 100%);
 }
 .glow {
   position: fixed; inset: 0; z-index: 0; pointer-events: none;
-  background: radial-gradient(800px 420px at 50% -8%, rgba(var(--accent-rgb), 0.14), transparent 70%);
+  background:
+    radial-gradient(1100px 760px at 50% -10%, rgba(var(--accent-rgb), 0.15), transparent 72%),
+    radial-gradient(900px 520px at 50% 110%, rgba(var(--accent-rgb), 0.06), transparent 70%);
   transition: background 0.8s ease;
 }
 body.mode-it .glow {
   background:
-    radial-gradient(900px 480px at 50% -8%, rgba(var(--red-rgb), 0.22), transparent 70%),
-    radial-gradient(600px 400px at 50% 110%, rgba(var(--red-rgb), 0.08), transparent 70%);
+    radial-gradient(1200px 800px at 50% -10%, rgba(var(--red-rgb), 0.22), transparent 72%),
+    radial-gradient(900px 520px at 50% 110%, rgba(var(--red-rgb), 0.09), transparent 70%);
 }
 body.mode-it::before {
   content: ""; position: fixed; inset: 0; z-index: 1; pointer-events: none;
@@ -518,14 +520,15 @@ body.demo .wrap { padding-bottom: 96px; }
 /* ── Installed app (PWA): keep content clear of the status bar / home indicator ── */
 /* Kept last so it overrides the regular padding above. env() is 0 in a normal browser tab. */
 body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
-.topbar { padding-top: max(14px, calc(env(safe-area-inset-top) + 6px)); }
+/* Notched iPhones: keep the title and name button well clear of iOS's blur under the status bar. */
+.topbar { padding-top: max(14px, calc(env(safe-area-inset-top) + 16px)); }
 .wrap { padding-bottom: max(48px, calc(env(safe-area-inset-bottom) + 24px)); }
 body.demo .wrap { padding-bottom: max(96px, calc(env(safe-area-inset-bottom) + 80px)); }
 .gate-wrap { padding-top: max(24px, env(safe-area-inset-top)); padding-bottom: max(24px, env(safe-area-inset-bottom)); }
 .demo-bar { bottom: max(12px, env(safe-area-inset-bottom)); }
 .toast { bottom: max(24px, calc(env(safe-area-inset-bottom) + 12px)); }
 .overlay { padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
-@media (min-width: 860px) { .topbar { padding-top: max(18px, calc(env(safe-area-inset-top) + 6px)); } .wrap { padding-bottom: max(64px, calc(env(safe-area-inset-bottom) + 24px)); } }
+@media (min-width: 860px) { .topbar { padding-top: max(18px, calc(env(safe-area-inset-top) + 16px)); } .wrap { padding-bottom: max(64px, calc(env(safe-area-inset-bottom) + 24px)); } }
 
 /* ── Admin console: wider layout for the logger ── */
 @media (min-width: 860px) { .admin-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } .admin-wide { grid-column: span 2; } }
