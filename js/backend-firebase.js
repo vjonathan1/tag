@@ -6,7 +6,7 @@ import {
   EmailAuthProvider, reauthenticateWithCredential, updatePassword,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getDatabase, ref, onValue, runTransaction, get, update, set,
+  getDatabase, ref, onValue, runTransaction, get, update, set, push as pushChild,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 // A player's login is `<loginId>@<EMAIL_DOMAIN>`. loginId starts as the player id ("eli").
@@ -88,8 +88,25 @@ export function createBackend() {
     pingEndpoint(pid) { return `${firebaseConfig.databaseURL.replace(/\/+$/, "")}/locations/${pid}.json`; },
     // ── Daily brief subscriptions: push/<player>/<device> (readable only by that player) ──
     async getPush(pid, dev) { return (await get(ref(db, `push/${pid}/${dev}`))).val(); },
-    savePush(pid, dev, data) { return update(ref(db, `push/${pid}/${dev}`), data); }, // keeps `last`
-    removePush(pid, dev) { return set(ref(db, `push/${pid}/${dev}`), null); },
+    async savePush(pid, dev, data) { // keeps `last`
+      await update(ref(db, `push/${pid}/${dev}`), data);
+      this.savePushInfo(pid, dev, data);
+    },
+    async removePush(pid, dev) {
+      await set(ref(db, `push/${pid}/${dev}`), null);
+      set(ref(db, `pushInfo/${pid}/${dev}`), null).catch(() => {});
+    },
+    // The admin-visible summary of a signup (hour, time zone, when, last brief), never the push
+    // address or keys. Best effort: if the rules don't include pushInfo yet, signing up still works.
+    savePushInfo(pid, dev, data) {
+      const pick = Object.fromEntries(["hour", "tz", "at", "last"].filter((k) => data?.[k] != null).map((k) => [k, data[k]]));
+      if (Object.keys(pick).length) update(ref(db, `pushInfo/${pid}/${dev}`), pick).catch(() => {});
+    },
+    watchPushInfo(cb, onErr) { return onValue(ref(db, "pushInfo"), (s) => cb(s.val()), onErr); },
+    // ── Custom notifications: notices/<id> (admins only, enforced by the rules) ──
+    watchNotices(cb, onErr) { return onValue(ref(db, "notices"), (s) => cb(s.val()), onErr); },
+    addNotice(data) { return set(pushChild(ref(db, "notices")), data); },
+    removeNotice(id) { return set(ref(db, `notices/${id}`), null); },
 
     // Sends exactly what the Shortcut sends. Used by the in-app "Check in" buttons.
     async sendPing(pid, key, lat, lng, src) {

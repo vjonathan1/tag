@@ -1,7 +1,14 @@
 // ─────────────────────────────────────────────────────────────
-//  Sends each subscribed device its daily brief (Web Push).
-//  Runs every hour from .github/workflows/daily-brief.yml. A device gets its brief on the first
+//  Sends each subscribed device its daily brief (Web Push), plus any custom notifications an
+//  admin scheduled in the Command console (notices/<id>, see js/briefs.js).
+//  Runs every hour from .github/workflows/daily-brief-notif.yml. A device gets its brief on the first
 //  run at or after the hour its player picked (in their own time zone), once per day.
+//  Custom notifications for a reader's date either replace that day's brief (no hour set) or go
+//  out on the first run at or after their own hour. A brief-slot one that's added after that day's
+//  brief already went out is sent on the next run instead. "Send immediately" ones (asap) go out on
+//  the next run, whatever the time (the app can start a run right away). Ones more than two days old
+//  are deleted. Each run also refreshes pushInfo, the admin-visible summary of who has the brief on
+//  (hour, time zone, last brief date; never push addresses).
 //
 //  Needs (as GitHub Actions secrets → environment variables):
 //    FIREBASE_SERVICE_ACCOUNT  the whole service-account JSON (Firebase → Project settings → Service accounts)
@@ -15,7 +22,7 @@
 //  Local, no setup needed:  node tools/send-briefs.mjs --preview   (prints sample briefs from made-up data)
 // ─────────────────────────────────────────────────────────────
 import { firebaseConfig, PLAYERS, VAPID_PUBLIC_KEY } from "../js/config.js";
-import { briefState, buildBrief, localParts, POOLS } from "../js/briefs.js";
+import { briefState, buildBrief, buildNotice, noticeIsFor, localParts, POOLS } from "../js/briefs.js";
 
 // If a scheduled run is skipped or late, still send up to this many hours after the chosen time.
 const CATCH_UP_HOURS = 6;
@@ -72,7 +79,7 @@ async function send() {
   const read = async (path) => (await db.ref(path).get()).val();
   const timeout = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error(
     "Couldn't read the database within 30 seconds. The service account key may have been deleted or revoked: generate a new one and update the secret.")), ms));
-  const [players, game, push] = await Promise.race([Promise.all([read("meta/players"), read("game"), read("push")]), timeout(30e3)]);
+  const [players, game, push, noticesRaw] = await Promise.race([Promise.all([read("meta/players"), read("game"), read("push"), read("notices")]), timeout(30e3)]);
   const devCount = Object.values(push || {}).reduce((a, d) => a + Object.keys(d || {}).length, 0);
   console.log(`✓ Database read. ${devCount} subscribed device(s) across ${Object.keys(push || {}).length} player(s).`);
 
@@ -83,40 +90,112 @@ async function send() {
   const site = env.SITE_URL || "./";
   webpush.setVapidDetails(site.startsWith("http") ? site : "mailto:noreply@example.com", VAPID_PUBLIC_KEY, env.VAPID_PRIVATE_KEY);
   const force = env.FORCE === "true", only = (env.ONLY || "").trim().toLowerCase();
+  // Player ids are public (js/config.js), so echoing the one that was typed in is fine.
+  console.log(force ? `Mode: forced${only ? ` for player "${only}"` : " for everyone"}.` : "Mode: scheduled (each device at its chosen hour, once a day).");
+  if (!force && only) console.log(`Note: player "${only}" was given without force, so it's ignored. Tick "force" to send now.`);
 
-  const n = { sent: 0, notDue: 0, expired: 0, failed: 0 };
+  const n = { sent: 0, notDue: 0, expired: 0, failed: 0, custom: 0, replaced: 0 };
   const now = Date.now();
+
+  // Custom notifications: drop ones more than two days past (every time zone has moved on by then).
+  const notices = [];
+  for (const [id, x] of Object.entries(noticesRaw || {})) {
+    if (!x?.date || Date.parse(x.date + "T00:00:00Z") + 2 * 864e5 < now) { await db.ref(`notices/${id}`).remove(); continue; }
+    notices.push({ id, ...x });
+  }
+  notices.sort((a, b) => (a.at || 0) - (b.at || 0));
+  if (notices.length) console.log(`${notices.length} custom notification(s) scheduled.`);
+
+  // Sends one notification. Returns false if the device's subscription is gone (and removes it).
+  const deliver = async (pid, dev, s, msg, tag) => {
+    const payload = JSON.stringify({ ...msg, tag, url: site });
+    try {
+      // urgency "high": Android delivers right away instead of holding it until the phone wakes up.
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: 6 * 3600, urgency: "high" });
+      return true;
+    } catch (e) {
+      // 404/410: the browser dropped this subscription (app deleted, permission revoked…). Clean it up.
+      if (e.statusCode === 404 || e.statusCode === 410) { await db.ref(`push/${pid}/${dev}`).remove(); n.expired++; return false; }
+      n.failed++;
+      // The push service's reason (e.g. "BadJwtToken") contains no personal data.
+      const host = (() => { try { return new URL(s.endpoint).host; } catch { return "?"; } })();
+      console.error(`One send failed: ${host} answered HTTP ${e.statusCode ?? "?"} ${String(e.body || e.message || "").slice(0, 200)}`);
+      return null;
+    }
+  };
+
   for (const [pid, devices] of Object.entries(push || {})) {
     if (!players[pid]) continue;
     for (const [dev, s] of Object.entries(devices || {})) {
       const { date, hour } = localParts(now + LOOKAHEAD_MS, s.tz);
+      if (!s.endpoint || !s.keys) { n.failed++; console.error("One subscription is incomplete; turn the daily brief off and on again on that device."); continue; }
+      const mine = notices.filter((x) => !x.asap && x.date === date && noticeIsFor(x, pid, state));
+      // "Send immediately": any run within 12 hours of it being saved (a forced run for one player only sends theirs).
+      const now1 = notices.filter((x) => x.asap && (x.at || 0) > now - 12 * 3600e3 && noticeIsFor(x, pid, state) && (!force || !only || only === pid));
+
+      // 1) The daily brief slot. A custom notification with no hour takes its place that day.
       const due = force
         ? !only || only === pid
         : s.last !== date && hour >= s.hour && hour < s.hour + CATCH_UP_HOURS;
-      if (!due) { n.notDue++; continue; }
-      if (!s.endpoint || !s.keys) { n.failed++; console.error("One subscription is incomplete; turn the daily brief off and on again on that device."); continue; }
-
-      const brief = buildBrief({ pid, state, names, date, now });
-      const payload = JSON.stringify({ ...brief, tag: "daily-brief", url: site });
-      try {
-        // urgency "high": Android delivers right away instead of holding it until the phone wakes up.
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: s.keys }, payload, { TTL: 6 * 3600, urgency: "high" });
-        await db.ref(`push/${pid}/${dev}/last`).set(date);
-        n.sent++;
-      } catch (e) {
-        // 404/410: the browser dropped this subscription (app deleted, permission revoked…). Clean it up.
-        if (e.statusCode === 404 || e.statusCode === 410) { await db.ref(`push/${pid}/${dev}`).remove(); n.expired++; }
-        else {
-          n.failed++;
-          // The push service's reason (e.g. "BadJwtToken") contains no personal data.
-          const host = (() => { try { return new URL(s.endpoint).host; } catch { return "?"; } })();
-          console.error(`One send failed: ${host} answered HTTP ${e.statusCode ?? "?"} ${String(e.body || e.message || "").slice(0, 200)}`);
+      const key = `${pid}~${dev}`;
+      let alive = true, briefDone = s.last === date;
+      if (!due) n.notDue++;
+      else {
+        const replace = mine.filter((x) => x.hour == null);
+        const msgs = replace.length
+          ? replace.map((notice) => buildNotice({ notice, pid, state, names, date, now }))
+          : [buildBrief({ pid, state, names, date, now })];
+        let ok = false;
+        for (const [i, msg] of msgs.entries()) {
+          const r = await deliver(pid, dev, s, msg, i ? `daily-brief-${i}` : "daily-brief");
+          if (r === false) { alive = false; break; }
+          if (r) ok = true;
         }
+        if (ok) {
+          await db.ref(`push/${pid}/${dev}/last`).set(date);
+          for (const x of replace) { await db.ref(`notices/${x.id}/sent/${key}`).set(true); (x.sent ||= {})[key] = true; }
+          n.sent++; briefDone = true; if (replace.length) n.replaced++;
+        }
+      }
+
+      // 2) "Send immediately" ones, once per device.
+      if (!alive) continue;
+      for (const notice of now1) {
+        if (notice.sent?.[key]) continue;
+        const r = await deliver(pid, dev, s, buildNotice({ notice, pid, state, names, date, now }), `notice-${notice.id}`);
+        if (r === false) { alive = false; break; }
+        if (r) { await db.ref(`notices/${notice.id}/sent/${key}`).set(true); (notice.sent ||= {})[key] = true; n.custom++; }
+      }
+
+      // 3) Custom notifications with their own hour, once per device (not part of a forced run).
+      //    Also brief-slot ones that missed the slot because that day's brief had already gone out.
+      if (!alive || force) continue;
+      for (const notice of mine) {
+        if (notice.sent?.[key]) continue;
+        if (notice.hour == null ? !briefDone : hour < notice.hour || hour >= notice.hour + CATCH_UP_HOURS) continue;
+        const r = await deliver(pid, dev, s, buildNotice({ notice, pid, state, names, date, now }), `notice-${notice.id}`);
+        if (r === false) break;
+        if (r) { await db.ref(`notices/${notice.id}/sent/${key}`).set(true); n.custom++; }
       }
     }
   }
-  console.log(`Daily brief: ${n.sent} sent, ${n.notDue} not due yet, ${n.expired} expired removed, ${n.failed} failed.`);
-  if (n.failed && !n.sent) process.exitCode = 1;
+  console.log(`Daily brief: ${n.sent} sent (${n.replaced} replaced by a custom notification), ${n.notDue} not due yet, ${n.expired} expired removed, ${n.failed} failed.`);
+  if (notices.length) console.log(`Custom notifications (timed or immediate): ${n.custom} sent.`);
+
+  // Refresh the admin-visible summary from the signups as they are now (after removals and `last` updates).
+  const fresh = (await read("push")) || {};
+  const info = {};
+  for (const [pid, devices] of Object.entries(fresh)) {
+    for (const [dev, x] of Object.entries(devices || {})) {
+      if (typeof x?.hour !== "number" || !x.tz) continue;
+      (info[pid] ||= {})[dev] = { hour: x.hour, tz: x.tz, ...(x.at ? { at: x.at } : {}), ...(x.last ? { last: x.last } : {}) };
+    }
+  }
+  await db.ref("pushInfo").set(info);
+  if (force && only && !push?.[only]) {
+    console.log(`No signed-up devices for player "${only}". Check the id matches js/config.js, and that this player turned on the daily brief (Alerts) on their phone.`);
+  }
+  if (n.failed && !n.sent && !n.custom) process.exitCode = 1;
 }
 
 // Prints a week of briefs for two sample players using made-up timings, plus the prompt counts.

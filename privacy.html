@@ -84,11 +84,13 @@
         <tr><td>Location check-in: latitude, longitude, time, and whether it came from the app or a Shortcut</td><td>Only after you turn on sharing, and only when you or your automation checks in</td><td>Signed-in players</td><td>Only the latest one. It's replaced by your next check-in and deleted when you stop sharing or an admin clears check-ins.</td></tr>
         <tr><td>Your location key (the password your Shortcut uses)</td><td>When you turn on sharing</td><td>Only you</td><td>Until you stop sharing or make a new key</td></tr>
         <tr><td>Daily brief signup: your device's push address, its encryption keys, the hour you picked, your time zone, and the date of your last brief</td><td>When you turn on the daily brief</td><td>Only you (and the job that sends the briefs)</td><td>Until you turn it off on that device, or the push service reports the device is gone</td></tr>
+        <tr><td>Daily brief summary: that you have the brief on, on how many devices, the hour you picked, your time zone, and the date of your last brief (not the push address or keys)</td><td>When you turn on the daily brief</td><td>You and admins</td><td>Same as the signup; refreshed each hour by the sending job</td></tr>
       </tbody>
     </table></div>
     <p><b>Admins</b> are players with access to the Command console. In the app they can undo or void tags, clear everyone's
       check-ins, hide the Field map, and reset passwords. When an admin resets your password, they choose the new one, so they
-      know it. Change it under <b>Password</b> afterward. Admins can't see your location key or daily brief signup in the app.</p>
+      know it. Change it under <b>Password</b> afterward. Admins can't see your location key or your device's push address in the app,
+      but they can see whether you have the daily brief on, at what hour and in which time zone, so they know who will get a notification.</p>
 
     <h2>How access is protected</h2>
     <p>Anyone can open the app's web address, and its code is public on GitHub. That's fine, because the code contains
@@ -140,6 +142,7 @@
       <li>A scheduled job on GitHub (GitHub Actions) reads the signups and game state once an hour and sends each device its brief. Its logs contain only counts and error codes, never names or push addresses.</li>
       <li>Notifications travel through your phone or browser maker's push service (Apple, Google or Mozilla). The message is encrypted so that only your device can read it.</li>
       <li>Your time zone is saved so the brief arrives at your local hour. It reveals your rough region (for example, "America/Chicago").</li>
+      <li>The organizer can also schedule one-off notifications for a particular day (for example, for a group event), to everyone, by role or to chosen players. They go only to devices with the brief turned on, and may replace that day's brief. Only organizers can see the scheduled messages, and each is deleted two days after its date. The record of which devices received one is deleted with it.</li>
       <li>A free scheduling service (cron-job.org) may be used to start the job on time. It holds a GitHub access token but never receives any player data.</li>
     </ul>
 

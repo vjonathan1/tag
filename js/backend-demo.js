@@ -13,6 +13,9 @@ function seed() {
       { from: "deuce", to: "eli", at: n - 61 * H, confirmedAt: n - 61 * H, via: "accepted" },
       { from: "eli", to: "oscar", at: n - 49 * H, confirmedAt: n - 48 * H, via: "audit" },
       { from: "oscar", to: "jacob", at: n - 30 * H, confirmedAt: n - 30 * H, via: "accepted" },
+	{ from: "jacob", to: "rece", at: n - 29 * H, confirmedAt: n - 29 * H, via: "accepted" },
+	{ from: "rece", to: "jonny", at: n - 28 * H, confirmedAt: n - 28 * H, via: "accepted" },
+	{ from: "jonny", to: "jacob", at: n - 27 * H, confirmedAt: n - 27 * H, via: "accepted" },
       { from: "jacob", to: "rece", at: n - 22 * H, confirmedAt: n - 22 * H, via: "accepted" },
       { from: "rece", to: "ryan", at: n - 9 * H, confirmedAt: n - 9 * H, via: "accepted" },
       { from: "ryan", to: "jonny", at: n - 2.3 * H, confirmedAt: n - 2.3 * H, via: "accepted" },
@@ -51,6 +54,23 @@ export function createBackend() {
   const saveLocs = () => { try { localStorage.setItem(LOCS, JSON.stringify(L)); } catch {} };
   const emitLocs = () => locCbs.forEach((cb) => PLAYERS.forEach((p) => cb(p.id, L.locs[p.id] || null)));
 
+  const NOTICES = "tagops-demo-notices", noticeCbs = new Set();
+  const pushInfoCbs = new Set();
+  const pushInfo = () => {
+    const yest = new Date(Date.now() - 864e5).toLocaleDateString("en-CA");
+    const out = { deuce: { d1: { hour: 8, tz: "America/New_York", last: yest } }, eli: { d1: { hour: 21, tz: "America/Chicago" }, d2: { hour: 7, tz: "America/Chicago" } }, ryan: { d1: { hour: 9, tz: "America/New_York", last: yest } } };
+    try {
+      for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem("tagops-demo-push") || "{}"))) {
+        const [pid, dev] = k.split("/");
+        if (typeof v?.hour === "number") (out[pid] ||= {})[dev] = { hour: v.hour, tz: v.tz, last: v.last };
+      }
+    } catch {}
+    return out;
+  };
+  const emitPushInfo = () => pushInfoCbs.forEach((cb) => cb(pushInfo()));
+  const readNotices = () => { try { return JSON.parse(localStorage.getItem(NOTICES) || "{}"); } catch { return {}; } };
+  const writeNotices = (all) => { try { localStorage.setItem(NOTICES, JSON.stringify(all)); } catch {} noticeCbs.forEach((cb) => cb(structuredClone(all))); };
+
   window.addEventListener("storage", (e) => {
     if (e.key === KEY) { game = e.newValue ? JSON.parse(e.newValue) : seed(); emit(); }
     if (e.key === LOCS) { L = e.newValue ? JSON.parse(e.newValue) : seedLocs(); emitLocs(); }
@@ -81,7 +101,8 @@ export function createBackend() {
     },
     now() { return Date.now(); },
     reset() {
-      try { localStorage.removeItem(KEY); localStorage.removeItem(LOCS); } catch {}
+      try { localStorage.removeItem(KEY); localStorage.removeItem(LOCS); localStorage.removeItem(NOTICES); } catch {}
+      noticeCbs.forEach((cb) => cb({}));
       game = seed(); save(); emit(); L = seedLocs(); saveLocs(); emitLocs();
     },
     watchLocations(ids, cb) {
@@ -99,12 +120,24 @@ export function createBackend() {
       const all = JSON.parse(localStorage.getItem("tagops-demo-push") || "{}");
       all[`${pid}/${dev}`] = { ...(all[`${pid}/${dev}`] || {}), ...data };
       localStorage.setItem("tagops-demo-push", JSON.stringify(all));
+      emitPushInfo();
     },
     async removePush(pid, dev) {
       const all = JSON.parse(localStorage.getItem("tagops-demo-push") || "{}");
       delete all[`${pid}/${dev}`];
       localStorage.setItem("tagops-demo-push", JSON.stringify(all));
+      emitPushInfo();
     },
+    // Admin view of who has the daily brief on: this browser's own demo signups, plus made-up ones.
+    watchPushInfo(cb) { pushInfoCbs.add(cb); setTimeout(() => cb(pushInfo()), 0); return () => pushInfoCbs.delete(cb); },
+    // Custom notifications (demo: stored in this browser only; nothing is actually sent).
+    watchNotices(cb) {
+      const read = () => { try { return JSON.parse(localStorage.getItem(NOTICES) || "{}"); } catch { return {}; } };
+      noticeCbs.add(cb); setTimeout(() => cb(read()), 0);
+      return () => noticeCbs.delete(cb);
+    },
+    async addNotice(data) { const all = readNotices(); all["n" + Date.now().toString(36)] = data; writeNotices(all); },
+    async removeNotice(id) { const all = readNotices(); delete all[id]; writeNotices(all); },
     pingEndpoint(pid) { return `https://YOUR-PROJECT-default-rtdb.firebaseio.com/locations/${pid}.json`; },
     async sendPing(pid, key, lat, lng, src) {
       if (!key || L.keys[pid] !== key) throw new Error("HTTP 401 Permission denied (key mismatch)");

@@ -56,7 +56,7 @@ The Firebase config values in `js/config.js` are meant to be public. Security co
 
 ## Admin console
 
-Admins see a **Command console** panel at the bottom of the main screen. It's collapsed until clicked, and other players never see it.
+Admins see a **Command console** panel at the bottom of the main screen. It's collapsed until clicked, and other players never see it. Inside, the tools are grouped into four collapsible sections: **Password reset**, **Tag log management** (pending tag, undo last tag, log a past tag, game start), **Player features**, and **Notifications** (who has Alerts on, custom notifications, instant delivery). Each section's header shows a quick status (e.g. "1 pending", "4/7 on · 2 upcoming").
 
 | Tool | What it does |
 |---|---|
@@ -64,6 +64,9 @@ Admins see a **Command console** panel at the bottom of the main screen. It's co
 | **Pending tag** | **Force confirm** or **Void** a stuck pending tag or audit, skipping the normal accept/vote process. |
 | **Player features** | On/off switches for the **Field map** and the **Tag web** (saved in `meta/settings` as `mapEnabled` / `webEnabled`). While a feature is off, players can't see it; admins still can, marked "Hidden from players". With the map off, check-ins are still recorded. **Check-ins** (expand it) shows how many are stored and has **Clear all check-ins**, which deletes everyone's stored location. |
 | **Log a past tag** | Add a tag that happened but wasn't entered: pick who tagged whom and when. It's checked against the history (the tagger must have been IT then), so log older tags first. Shown as "Logged by admin". **Game start** lets you change who was IT first and when, e.g. to backfill tags from before the app existed. |
+| **Who gets notifications** | Each player's daily brief status: on or off, how many devices, the hour they picked and their time zone, and the date of their last brief. Read from `pushInfo`, a summary the app and the hourly job keep current. It never includes push addresses or keys. |
+| **Custom notifications** | Schedule a one-off notification for a specific day: to the whole squad, a role (whoever is IT, everyone except IT, or whoever made the last tag), or chosen players. Either it **replaces that day's daily brief** for them, or it goes out at **its own hour** as an extra. Placeholders work like the daily brief's (tap a chip to insert one): `{it}` `{by}` `{you}` `{rand}` `{dur}` `{day}`. A live preview shows how it will read. **Send immediately** skips the day and time; it asks you to confirm (showing who has Alerts on) before it sends. **Upcoming** lists what's scheduled (with **Delete**); past days drop off on their own. See [Custom notifications](#custom-notifications). |
+| **Instant delivery** | Optional. Save a GitHub token on your device so **Send immediately** starts the sending job right away (about a minute). Without it, immediate ones go out at the next hourly run. See [Custom notifications](#custom-notifications). |
 | **Undo last tag** | Removes the most recent confirmed tag. IT goes back to the previous person, and their timer continues from when they were originally tagged. Undone tags are kept in `game/undone` for the record. |
 
 **How the reset works:** a web page can't change someone else's Firebase password (that needs a paid server plan). Instead, the app creates a fresh login for that player with the new password, points the roster at it, and removes the old login from the roster. The old account then has no access. It still shows in Firebase → Authentication → Users, and you can delete it there to tidy up, but you don't have to.
@@ -120,6 +123,21 @@ Each player can sign up, per device, for one notification a day at an hour they 
 - **iPhone/iPad:** works only in the installed app (Safari → Share → Add to Home Screen), iOS 16.4 or later. Turn it on from inside the installed app.
 - The job runs at :50 each hour and sends the briefs due at the *next* hour, so they usually land a few minutes before or right at the chosen time (GitHub starts scheduled jobs a little late). A skipped run is made up by the next one, up to 6 hours late.
 - **GitHub pauses scheduled workflows in a public repo after 60 days without a commit.** It emails you first. Click **Enable workflow** on the Actions tab, or upload any change, to keep it running.
+
+### Custom notifications
+Admins schedule these in the Command console. They're stored at `notices/<id>` (admins only can read or write them; see `database.rules.json`) and sent by the same hourly job as the brief:
+- **Day** is each player's own calendar day (their phone's time zone), like the brief.
+- **With daily brief:** that day, players it's for get this *instead of* their brief, at their usual hour. If someone's brief already went out before it was scheduled, they get it at the next hourly run instead.
+- **A set hour:** sent as an extra notification on the first run at or after that hour, in each player's time zone (same timing and 6-hour catch-up as the brief). Each device gets it once.
+- **Roles** are decided when it's sent, so "Whoever is IT" follows the game even if IT changes after you schedule it.
+- Placeholders are filled in per player when it's sent; `{rand}` picks a random other player (not IT). The title is optional; without one it uses the brief's title ("Jonny is IT" / "You're IT · Day 3").
+- Only players who turned on **Alerts** receive them. A forced test run (**Run workflow → force**) sends today's brief, or the brief-replacing custom notification if there is one; timed ones wait for their hour.
+- **Send immediately** saves it for today with no hour; the job sends it on its next run to everyone it's for, whatever their time (once per device, and only within 12 hours of saving).
+- Two days after their date, they're deleted (by the job and by the app), so nothing piles up.
+
+**Instant delivery (optional).** The app can't send pushes itself (that needs the private key, which lives only in GitHub secrets), so "Send immediately" starts the workflow through GitHub's API, the same request cron-job.org makes. In the console → Notifications → **Instant delivery**, paste a fine-grained token limited to this repo with only **Actions: Read and write** (the cron-job.org token works), and check the repository (`owner/repo`) and workflow file name. The token is saved only in that browser's local storage and is sent only to GitHub. It can start, cancel or delete runs of this repo's workflows, nothing else. Remove it from the same panel if you used a shared device.
+
+**To turn it on:** publish the latest `database.rules.json` in Firebase → Realtime Database → **Rules** (it adds `notices` and `pushInfo`), and upload `js/briefs.js`, `tools/send-briefs.mjs` and the app files. Nothing else changes in the GitHub setup.
 
 ### One-time setup (about 15 minutes)
 1. **Make the signing keys.** In a terminal in this folder, run `node tools/make-vapid-keys.mjs`. It prints a PUBLIC and a PRIVATE key.

@@ -1,5 +1,6 @@
 // ─────────────────────────────────────────────────────────────
-//  Daily brief: the text of each player's daily notification.
+//  Daily brief: the text of each player's daily notification, plus the admin's scheduled
+//  ("custom") notifications, which use the same placeholders.
 //
 //  Shared by the app (the "preview" in the Alerts panel) and by tools/send-briefs.mjs
 //  (the GitHub Action that actually sends them), so the preview always matches what arrives.
@@ -195,14 +196,25 @@ export function initialsOf(fullName) {
   return (words.length > 1 ? words.map((w) => w[0]).join("") : words[0]).slice(0, 2).toUpperCase();
 }
 
+// The placeholder values for one reader on one day. `seed` varies {rand} (the daily brief uses "rand").
+function briefVars({ pid, state, names, date, now, seed = "rand" }) {
+  const first = (id) => String(names?.[id] || id || "").trim().split(/\s+/)[0];
+  const ms = Math.max(0, now - state.since);
+  const days = Math.floor(ms / DAY);
+  const others = Object.keys(names || {}).filter((id) => id !== pid && id !== state.it).sort();
+  const rand = others.length ? first(others[hash(`${date}|${pid}|${seed}`) % others.length]) : "someone";
+  const vars = { it: first(state.it), by: first(state.by), you: first(pid), rand, dur: span(ms), day: days + 1 };
+  return { vars, ms, days, isIt: state.it === pid };
+}
+const fill = (text, vars) => String(text || "").replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+const defaultTitle = ({ vars, days, isIt }) => (isIt ? `You're IT · Day ${days + 1}` : `${vars.it} is IT`);
+
 // Builds one player's notification for one day.
 //   pid    the reader              state  from briefState()
 //   names  { id: "Full Name" }     date   the reader's local date "YYYY-MM-DD"     now  current time (ms)
 export function buildBrief({ pid, state, names, date, now }) {
-  const first = (id) => String(names?.[id] || id || "").trim().split(/\s+/)[0];
-  const ms = Math.max(0, now - state.since);
-  const days = Math.floor(ms / DAY);
-  const isIt = state.it === pid;
+  const v = briefVars({ pid, state, names, date, now });
+  const { ms, days, isIt } = v;
   const fresh = ms < DAY, long = days >= 3;
 
   const src = isIt ? IT : WATCH;
@@ -211,14 +223,35 @@ export function buildBrief({ pid, state, names, date, now }) {
   if (!state.by) pool = pool.filter((t) => !t.includes("{by}")); // nobody has tagged yet
 
   const i = deal(pid, date, pool.length);
-
-  const others = Object.keys(names || {}).filter((id) => id !== pid && id !== state.it).sort();
-  const rand = others.length ? first(others[hash(`${date}|${pid}|rand`) % others.length]) : "someone";
-  const vars = { it: first(state.it), by: first(state.by), you: first(pid), rand, dur: span(ms), day: days + 1 };
-  const body = pool[i].replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
-  const title = isIt ? `You're IT · Day ${days + 1}` : `${vars.it} is IT`;
   // `it`: the tagger's initials, drawn as the notification's picture on Android (see sw.js).
-  return { title, body, it: initialsOf(names?.[state.it] || state.it) };
+  return { title: defaultTitle(v), body: fill(pool[i], v.vars), it: initialsOf(names?.[state.it] || state.it) };
+}
+
+// ── Custom notifications (scheduled by an admin in the Command console) ──
+// Stored at notices/<id>:
+//   date   "YYYY-MM-DD", in each reader's own time zone
+//   hour   0–23 to send at that hour, or absent to send in place of that day's daily brief
+//   aud    { type: "all" } · { type: "role", role: "it" | "notit" | "by" } · { type: "players", players: { id: true } }
+//   title  optional (placeholders allowed; default: the daily brief's title)   body  the message (placeholders allowed)
+// Roles are worked out when the notification goes out, so "whoever is IT" means IT at that moment.
+export const NOTICE_ROLES = { it: "Whoever is IT", notit: "Everyone except IT", by: "Whoever made the last tag" };
+export const NOTICE_TAGS = {
+  it: "who's IT", by: "who tagged them", you: "the reader", rand: "a random other player", dur: "how long IT has lasted", day: "day of the stint",
+};
+export function noticeIsFor(notice, pid, state) {
+  const a = notice?.aud || {};
+  if (a.type === "players") return !!a.players?.[pid];
+  if (a.type === "role") return a.role === "it" ? state.it === pid : a.role === "notit" ? state.it !== pid : a.role === "by" ? !!state.by && state.by === pid : false;
+  return true;
+}
+export function buildNotice({ notice, pid, state, names, date, now }) {
+  const v = briefVars({ pid, state, names, date, now, seed: notice.id || "notice" });
+  if (!state.by) v.vars.by = "nobody yet";
+  return {
+    title: notice.title ? fill(notice.title, v.vars) : defaultTitle(v),
+    body: fill(notice.body, v.vars),
+    it: initialsOf(names?.[state.it] || state.it),
+  };
 }
 
 // For a quick look at every prompt: node tools/send-briefs.mjs --preview

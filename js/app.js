@@ -16,12 +16,12 @@
 //  so totals can never drift out of sync with the history.
 // ─────────────────────────────────────────────────────────────
 import { PLAYERS, RESPONSE_TIMEOUT_MIN, VAPID_PUBLIC_KEY, isConfigured } from "./config.js";
-import { briefState, buildBrief, localParts } from "./briefs.js";
+import { briefState, buildBrief, buildNotice, noticeIsFor, localParts, NOTICE_ROLES, NOTICE_TAGS } from "./briefs.js";
 
 // Shown in the footer so you can check which version a device is running.
 // Format: yy.mm.nn, the year and month of the release plus a counter that starts at 01 each month
 // (26.12.01, 26.12.02, … then 27.01.01). Keep in sync with the ?v= numbers in index.html.
-const APP_VERSION = "26.12.09";
+const APP_VERSION = "26.12.10";
 const DEMO = new URLSearchParams(location.search).has("demo");
 const LS = DEMO ? "tagops-demo-" : "tagops-";
 const TIMEOUT = RESPONSE_TIMEOUT_MIN * 60_000;
@@ -238,7 +238,7 @@ function unsubscribeAll() { S.subs.forEach((u) => { try { u(); } catch {} }); S.
 function onAuth(user) {
   unsubscribeAll();
   S.user = user; S.meta = null; S.game = null; S.me = null; S.primed = false;
-  S.locs = {}; S.locSub = false; S.locModal = false; S.fitSig = null;
+  S.locs = {}; S.locSub = false; S.locModal = false; S.fitSig = null; S.notices = null; S.noticeSub = false; S.pushInfo = null; S.noticeConfirm = false;
   if (!user) return show("login");
   if (user.agent) { S.creds.agent = user.agent; store.set("agent", user.agent); }
   show("loading");
@@ -254,6 +254,14 @@ function onAuth(user) {
     if (!S.locSub) {
       S.locSub = true;
       S.subs.push(S.backend.watchLocations(playerIds(), (id, pos) => { S.locs[id] = pos; updateMap(); }));
+    }
+    // Admins also see the scheduled custom notifications (the database only lets admins read them).
+    if (isAdmin() && !S.noticeSub && S.backend.watchNotices) {
+      S.noticeSub = true;
+      S.subs.push(S.backend.watchNotices((v) => { S.notices = v || {}; pruneNotices(); if (S.screen === "main") show("main"); }, () => { S.notices = {}; }));
+      // Who has the daily brief on (a summary without push addresses; admins only).
+      S.subs.push(S.backend.watchPushInfo((v) => { S.pushInfo = v || {}; if (S.screen === "main") show("main"); },
+        () => { S.pushInfo = false; if (S.screen === "main") show("main"); }));
     }
     if (S.game) show("main");
   }, denied));
@@ -477,10 +485,10 @@ function renderMain() {
   const targets = isIt && !p ? targetsHTML(d) : "";
 
   // Keep anything typed into the admin console (and which sections are open) across live re-renders.
-  const keepFields = {}, keepOpen = [];
+  const keepFields = {}, keepOpen = {};
   document.querySelectorAll("#admin-console form").forEach((f) =>
-    [...f.elements].forEach((el) => { if (el.name) keepFields[`${f.id}.${el.name}`] = el.value; }));
-  document.querySelectorAll("#admin-console, #admin-console details").forEach((el) => keepOpen.push(el.open));
+    [...f.elements].forEach((el) => { if (el.name) keepFields[fieldKey(f, el)] = el.type === "checkbox" ? el.checked : el.value; }));
+  document.querySelectorAll("#admin-console, #admin-console details[id]").forEach((el) => { keepOpen[el.id] = el.open; });
 
   $app.innerHTML = `
     <header class="topbar">
@@ -538,8 +546,11 @@ function renderMain() {
     </main>`;
 
   document.querySelectorAll("#admin-console form").forEach((f) =>
-    [...f.elements].forEach((el) => { const k = `${f.id}.${el.name}`; if (el.name && k in keepFields) el.value = keepFields[k]; }));
-  document.querySelectorAll("#admin-console, #admin-console details").forEach((el, i) => { if (i < keepOpen.length) el.open = keepOpen[i] || (i === 0 && !!S.lastReset); });
+    [...f.elements].forEach((el) => { const k = fieldKey(f, el); if (el.name && k in keepFields) el.type === "checkbox" ? (el.checked = keepFields[k]) : (el.value = keepFields[k]); }));
+  noticeSync();
+  document.querySelectorAll("#admin-console, #admin-console details[id]").forEach((el) => {
+    el.open = !!keepOpen[el.id] || (!!S.lastReset && (el.id === "admin-console" || el.id === "sec-pw"));
+  });
   mountMap();
   mountTimeline(d);
   webApply();
@@ -571,6 +582,7 @@ function heroMeasure() {
   const nm = hero.querySelector(".hero-name"), tm = hero.querySelector(".timer");
   const lb = hero.querySelector(".hero-bar-label");
   hero.style.height = hero.style.marginBottom = hero.style.paddingTop = hero.style.paddingBottom = hero.style.top = "";
+  hero.style.marginLeft = hero.style.marginRight = "";
   nm.style.transform = tm.style.transform = nm.style.fontSize = nm.style.maxWidth = "";
   nm.classList.remove("clip");
   // The name stays on one line: a long one gets a smaller font to fit the card (never below 18px,
@@ -584,7 +596,10 @@ function heroMeasure() {
   nm.classList.toggle("clip", fullClip);
   const cs = getComputedStyle(hero);
   SC.m = {
-    hero, nm, tm, lb, fullClip, room0: room,
+    hero, nm, tm, lb, fullClip, room0: room, W0: hero.clientWidth,
+    // How much wider the slim bar gets on each side, so its side gaps match the gap above it.
+    // Only where the card runs nearly edge to edge (phones); on wide screens it keeps its width.
+    ext: (() => { const l = hero.getBoundingClientRect().left; return l < 40 ? Math.max(0, l - STICK_GAP) : 0; })(),
     H: hero.offsetHeight, pt: parseFloat(cs.paddingTop), pb: parseFloat(cs.paddingBottom),
     top: anchor.getBoundingClientRect().top + window.scrollY,
     nF: parseFloat(getComputedStyle(nm).fontSize), tF: parseFloat(getComputedStyle(tm).fontSize),
@@ -601,7 +616,7 @@ function heroApply() {
   if (!m || !m.hero.isConnected) return;
   const { hero, nm, tm, H } = m;
   // Reads first (the timer's width changes every second), then writes, so a frame lays out once.
-  const W = hero.clientWidth, tw = tm.offsetWidth;
+  const tw = tm.offsetWidth;
   const wide = window.innerWidth >= 860, hc = wide ? 64 : 56, pad = wide ? 24 : 16;
   const y = Math.max(0, window.scrollY);
   // Sticky top: a small gap below the header's (moving) bottom edge, or below the top of the
@@ -613,6 +628,8 @@ function heroApply() {
   const h = H - (H - hc) * p;
   hero.style.top = `${top}px`;
   hero.style.height = `${h}px`;
+  const grow = m.ext * p, W = m.W0 + 2 * grow;
+  hero.style.marginLeft = hero.style.marginRight = p ? `${-grow}px` : "";
   // Give back the lost height as margin. The +16 is the next card's top margin: touching vertical
   // margins merge (the larger wins), so without it that 16px gap would vanish mid-shrink.
   hero.style.marginBottom = p ? `${H - h + 16}px` : "";
@@ -1018,13 +1035,26 @@ function locModalHTML() {
 function adminHTML(d, p) {
   const others = playerIds().filter((i) => i !== S.me);
   const r = S.lastReset;
-  const last = d.last;
+  // Each tool group is its own collapsible section; which ones are open survives live re-renders (by id).
+  const sec = (id, title, meta, body) => `
+        <details class="admin-sec" id="${id}">
+          <summary><span class="sec-title">${title}</span><span class="sec-meta">${meta}</span>${ICON.chevron}</summary>
+          <div class="sec-body">${body}</div>
+        </details>`;
   return `
-    <details class="card admin-card" id="admin-console" ${r ? "open" : ""}>
+    <details class="card admin-card" id="admin-console">
       <summary class="card-head"><h2>Command console</h2><span class="mono dim">Admin only ▾</span></summary>
-      <div class="admin-grid">
-        <div class="admin-block">
-          <h3>Reset a password</h3>
+      <div class="admin-sections">
+        ${sec("sec-pw", "Password reset", r ? `<span class="badge">New password ready</span>` : "", adminResetHTML(others, r))}
+        ${sec("sec-log", "Tag log management", p ? `<span class="badge badge-audit">1 pending</span>` : "", adminTagLogHTML(d, p))}
+        ${sec("sec-features", "Player features", "", adminMapHTML())}
+        ${sec("sec-notify", "Notifications", notifyMeta(), adminNotifyHTML())}
+      </div>
+    </details>`;
+}
+
+function adminResetHTML(others, r) {
+  return `
           ${r ? `<div class="warnbox" style="margin-bottom:12px">
               <b>${esc(name(r.pid))}</b>'s new password: <code class="mono">${esc(r.pw)}</code>
               <div class="actions" style="margin-top:10px"><button class="btn btn-sm" data-act="copy-reset">Copy message</button>
@@ -1038,26 +1068,29 @@ function adminHTML(d, p) {
             <button class="btn btn-primary" type="submit">Reset password</button>
             <p class="err" role="alert"></p>
           </form>
-          <p class="hint">Signs them out everywhere. To change your own password, use <b>Change password</b> below.</p>
-        </div>
-        <div class="admin-block">
-          <h3>Pending tag</h3>
-          ${p ? `<p>${esc(name(p.from))} → ${esc(name(p.to))} · ${p.status === "audit" ? "in audit" : "awaiting reply"} · ${fmtWhen(p.at)}</p>
-              <div class="actions"><button class="btn btn-sm" data-act="admin-void">Void it</button>
-              <button class="btn btn-sm btn-primary" data-act="admin-confirm">Force confirm</button></div>`
-            : `<p class="dim">Nothing pending.</p>`}
-        </div>
-        <div class="admin-block">
-          <h3>Undo last tag</h3>
-          ${last && !p ? `<p>${esc(name(last.from))} → ${esc(name(last.to))} · ${fmtWhen(last.at)}</p>
-              <div class="actions"><button class="btn btn-sm" data-act="admin-undo">Undo this tag</button></div>
-              <p class="hint">IT goes back to ${esc(name(last.from))} and their timer resumes from the original time.</p>`
-            : `<p class="dim">${p ? "Resolve the pending tag first." : "No tags to undo."}</p>`}
-        </div>
-        ${adminMapHTML()}
-        ${adminLogHTML(d, p)}
-      </div>
-    </details>`;
+          <p class="hint">Signs them out everywhere. To change your own password, use <b>Password</b> in your menu (tap your name, top right).</p>`;
+}
+
+function adminTagLogHTML(d, p) {
+  const last = d.last;
+  return `
+        <div class="sec-grid">
+          <div class="admin-block">
+            <h3>Pending tag</h3>
+            ${p ? `<p>${esc(name(p.from))} → ${esc(name(p.to))} · ${p.status === "audit" ? "in audit" : "awaiting reply"} · ${fmtWhen(p.at)}</p>
+                <div class="actions"><button class="btn btn-sm" data-act="admin-void">Void it</button>
+                <button class="btn btn-sm btn-primary" data-act="admin-confirm">Force confirm</button></div>`
+              : `<p class="dim">Nothing pending.</p>`}
+          </div>
+          <div class="admin-block">
+            <h3>Undo last tag</h3>
+            ${last && !p ? `<p>${esc(name(last.from))} → ${esc(name(last.to))} · ${fmtWhen(last.at)}</p>
+                <div class="actions"><button class="btn btn-sm" data-act="admin-undo">Undo this tag</button></div>
+                <p class="hint">IT goes back to ${esc(name(last.from))} and their timer resumes from the original time.</p>`
+              : `<p class="dim">${p ? "Resolve the pending tag first." : "No tags to undo."}</p>`}
+          </div>
+          ${adminLogHTML(d, p)}
+        </div>`;
 }
 
 // An iOS-style on/off switch row for a player-facing feature (meta/settings/<key>).
@@ -1073,7 +1106,6 @@ function adminMapHTML() {
   const count = Object.values(S.locs).filter(Boolean).length;
   return `
     <div class="admin-block" id="admin-map-block">
-      <h3>Player features</h3>
       ${switchRow("mapEnabled", "Field map", mapEnabled(), "Visible to all players.", "Hidden from players. Admins still see it, and check-ins are still recorded.")}
       ${switchRow("webEnabled", "Tag web", webEnabled(), "Visible to all players.", "Hidden from players. Admins still see it.")}
       <details class="admin-sub" id="admin-checkins">
@@ -1095,7 +1127,7 @@ function adminLogHTML(d, p) {
   const opts = (sel) => ids.map((id) => `<option value="${esc(id)}" ${id === sel ? "selected" : ""}>${esc(name(id))}</option>`).join("");
   const nowMax = toLocalInput(now());
   return `
-    <div class="admin-block admin-wide">
+    <div class="admin-block sec-wide">
       <h3>Log a past tag</h3>
       ${p ? '<p class="dim">Resolve the pending tag first.</p>' : `
       <form id="log-form" autocomplete="off" style="display:grid;gap:10px">
@@ -1110,7 +1142,7 @@ function adminLogHTML(d, p) {
       </form>
       <p class="hint">The tagger must have been IT at that moment. To backfill several tags, enter them oldest first.
         Entries are marked "Logged by admin" in the history.</p>
-      <details class="subdetails">
+      <details class="subdetails" id="admin-start">
         <summary>Game start (who was IT first, and when)</summary>
         <form id="start-form" autocomplete="off" style="display:grid;gap:10px;margin-top:10px">
           <select class="field" id="st-it" name="it" data-keep aria-label="Starting IT">${opts(S.game.start.it)}</select>
@@ -1121,6 +1153,267 @@ function adminLogHTML(d, p) {
         <p class="hint">Move the start earlier if you're logging tags from before the app was set up.</p>
       </details>`}
     </div>`;
+}
+
+// ── Custom notifications (admin) ──
+// The admin writes a message for one day and picks who gets it: the whole squad, a role (worked out
+// when it's sent), or chosen players. It either replaces that day's daily brief for those players or
+// goes out at its own hour, in each player's time zone. tools/send-briefs.mjs does the sending (see
+// js/briefs.js for the stored shape). The list shows what's still to come; past days drop off.
+const fieldKey = (f, el) => `${f.id}.${el.name}${el.type === "checkbox" ? "=" + el.value : ""}`;
+const todayLocal = () => localParts(now(), myTz()).date;
+const noticePast = (n) => !n?.date || Date.parse(n.date + "T00:00:00Z") + 2 * 864e5 < now();
+// Ones that are two days past are deleted (the sender does this too), so the list stays short.
+function pruneNotices() {
+  for (const [id, n] of Object.entries(S.notices || {})) if (noticePast(n)) S.backend.removeNotice(id).catch(() => {});
+}
+const dayLabel = (date) => {
+  const t = todayLocal(), tm = localParts(now() + 864e5, myTz()).date;
+  if (date === t) return "Today";
+  if (date === tm) return "Tomorrow";
+  const [y, m, dd] = date.split("-").map(Number);
+  return new Date(y, m - 1, dd).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
+};
+const audLabel = (a) => a?.type === "role" ? NOTICE_ROLES[a.role] || "A role"
+  : a?.type === "players" ? Object.keys(a.players || {}).filter((id) => a.players[id]).map((id) => name(id).split(" ")[0]).join(", ") || "Nobody"
+  : "Whole squad";
+const markTags = (s) => esc(s).replace(/\{(\w+)\}/g, (m, k) => (k in NOTICE_TAGS ? `<span class="ph">${m}</span>` : m));
+
+// ── Notifications section: who has Alerts on, instant delivery, and the scheduler ──
+// pushInfo/<player>/<device> is a summary of each daily-brief signup (hour, time zone, last brief date),
+// readable by admins. It never includes the push address or keys, which stay readable only by their owner.
+const tzCity = (tz) => String(tz || "").split("/").pop().replace(/_/g, " ");
+const pushDevices = (id) => Object.values((S.pushInfo || {})[id] || {}).filter((x) => x && typeof x.hour === "number");
+function notifyMeta() {
+  const t = todayLocal();
+  const up = Object.values(S.notices || {}).filter((n) => n?.date >= t).length;
+  const on = S.pushInfo ? playerIds().filter((id) => pushDevices(id).length).length : null;
+  return [on == null ? "" : `${on}/${playerIds().length} on`, up ? `${up} upcoming` : ""].filter(Boolean).join(" · ");
+}
+function adminNotifyHTML() {
+  return `
+        <div class="admin-block">
+          <h3>Who gets notifications</h3>
+          ${adminPushStatusHTML()}
+        </div>
+        ${adminNoticesHTML()}
+        ${adminInstantHTML()}`;
+}
+function adminPushStatusHTML() {
+  if (S.pushInfo === false) return `<p class="dim">Not available yet. Publish the latest <code>database.rules.json</code> in Firebase (it adds <code>pushInfo</code>).</p>`;
+  if (!S.pushInfo) return `<p class="dim">Loading…</p>`;
+  const t = todayLocal(), y = localParts(now() - 864e5, myTz()).date;
+  const lastLabel = (d) => (d === t ? "today" : d === y ? "yesterday" : dayLabel(d));
+  return `<ul class="push-status">${playerIds().map((id) => {
+    const devs = pushDevices(id);
+    const times = [...new Set(devs.map((x) => `${hourLabel(x.hour)} ${tzCity(x.tz)}`))];
+    const last = devs.map((x) => x.last).filter(Boolean).sort().pop();
+    return `<li class="${devs.length ? "on" : "off"}">
+        <span class="ps-name">${esc(name(id))}</span>
+        <span class="ps-state">${devs.length ? `On${devs.length > 1 ? ` · ${devs.length} devices` : ""}` : "Off"}</span>
+        <span class="ps-detail">${devs.length ? `${esc(times.join(", "))}${last ? ` · last brief ${esc(lastLabel(last))}` : ""}` : "No Alerts on any device"}</span>
+      </li>`;
+  }).join("")}</ul>
+  <p class="hint">Each player's chosen hour in their own time zone. Turned on and off by each player under <b>Alerts</b>.</p>`;
+}
+
+// "Send immediately" starts the sending job right away through GitHub's API, using a token saved only in
+// this browser (never in Firebase or the repo). It's the same kind of token as the cron-job.org one: it can
+// only start, cancel or delete runs of this repo's workflows. Without it, the job picks it up within the hour.
+const GH_KEY = "gh";
+function ghConfig() {
+  let c = {};
+  try { c = JSON.parse(store.get(GH_KEY) || "{}"); } catch {}
+  const pages = location.hostname.endsWith(".github.io") ? `${location.hostname.split(".")[0]}/${location.pathname.split("/")[1] || location.hostname}` : "";
+  return { token: c.token || "", repo: c.repo || pages, wf: c.wf || "daily-brief-notif.yml" };
+}
+function adminInstantHTML() {
+  const gh = ghConfig();
+  return `
+        <details class="admin-sub" id="admin-instant">
+          <summary><span>Instant delivery</span><span class="mono dim">${gh.token ? "On for this device" : "Not set up"} ▾</span></summary>
+          <p>"Send immediately" saves the notification and starts the sending job right away, so it arrives in about a minute.
+            That needs a GitHub token saved on this device. Without one it still works, but it goes out at the next hourly run.</p>
+          ${gh.token ? `<p class="ps-ok">Token saved in this browser for <b>${esc(gh.repo)}</b> (${esc(gh.wf)}).</p>
+            <div class="actions"><button type="button" class="btn btn-sm btn-ghost" data-act="gh-remove">Remove token from this device</button></div>`
+          : `<form id="gh-form" autocomplete="off" class="notice-form" style="margin-top:10px">
+            <label class="mini">GitHub token<input class="field" name="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label>
+            <div class="notice-row">
+              <label class="mini">Repository<input class="field" name="repo" spellcheck="false" placeholder="owner/repo" value="${esc(gh.repo)}"></label>
+              <label class="mini">Workflow file<input class="field" name="wf" spellcheck="false" value="${esc(gh.wf)}"></label>
+            </div>
+            <button class="btn" type="submit">Save on this device</button>
+            <p class="err" role="alert"></p>
+          </form>`}
+          <p class="hint">Use a fine-grained token limited to this repository with only <b>Actions: Read and write</b> (the cron-job.org one works).
+            It's kept in this browser's storage and sent only to GitHub. Anyone using this browser could start the job with it,
+            which is all it allows. Remove it if you sign in on a shared device.</p>
+        </details>`;
+}
+async function ghDispatch() {
+  const gh = ghConfig();
+  if (!gh.token || !/^[\w.-]+\/[\w.-]+$/.test(gh.repo)) return { skipped: true };
+  try {
+    const res = await fetch(`https://api.github.com/repos/${gh.repo}/actions/workflows/${encodeURIComponent(gh.wf)}/dispatches`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${gh.token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" },
+      body: JSON.stringify({ ref: "main" }),
+    });
+    return res.status === 204 ? { ok: true } : { error: `GitHub answered HTTP ${res.status}` };
+  } catch { return { error: "couldn't reach GitHub" }; }
+}
+
+function adminNoticesHTML() {
+  const ids = playerIds();
+  const t = todayLocal();
+  const list = Object.entries(S.notices || {}).map(([id, n]) => ({ id, ...n }))
+    .filter((n) => n.date >= t)
+    .sort((a, b) => !!b.asap - !!a.asap || a.date.localeCompare(b.date) || (a.hour ?? -1) - (b.hour ?? -1) || (a.at || 0) - (b.at || 0));
+  const hours = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${hourLabel(h)}</option>`).join("");
+  const tags = Object.entries(NOTICE_TAGS).map(([k, v]) =>
+    `<button type="button" class="tag-chip" data-act="notice-tag" data-tag="{${k}}" title="${esc(v)}">{${k}}</button>`).join("");
+  return `
+        <div class="admin-block" id="admin-notices">
+          <h3>Custom notifications</h3>
+          <form id="notice-form" autocomplete="off" class="notice-form">
+            <div class="notice-row">
+              <label class="mini">Day<input class="field" type="date" name="date" required min="${t}" value="${t}"></label>
+              <label class="mini">Time<select class="field" name="hour"><option value="">With daily brief</option>${hours}</select></label>
+            </div>
+            <label class="mini">Send to
+              <select class="field" name="aud">
+                <option value="all">Whole squad</option><option value="role">By role</option><option value="players">Specific players</option>
+              </select></label>
+            <label class="mini notice-role" hidden>Role
+              <select class="field" name="role">${Object.entries(NOTICE_ROLES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join("")}</select></label>
+            <fieldset class="notice-players" hidden><legend class="mini">Players</legend>
+              ${ids.map((id) => `<label class="pick"><input type="checkbox" name="players" value="${esc(id)}"><span>${esc(name(id).split(" ")[0])}</span></label>`).join("")}
+            </fieldset>
+            <label class="mini">Title <span class="dim">(optional)</span><input class="field" name="title" maxlength="80" placeholder="Default: who's IT"></label>
+            <label class="mini">Message<textarea class="field" name="body" rows="3" maxlength="240" required placeholder="e.g. Happy birthday {you}! {it} has been IT for {dur}, so stay sharp at the party."></textarea></label>
+            <div class="tag-chips" aria-label="Insert a placeholder">${tags}<span class="mini dim notice-count"></span></div>
+            <div class="notice-preview" aria-live="polite"></div>
+            <div class="notice-actions">
+              <button class="btn btn-primary" type="submit">Schedule notification</button>
+              <button class="btn" type="button" data-act="notice-now">Send immediately</button>
+            </div>
+            <div class="notice-confirm" role="alertdialog" aria-label="Confirm sending now" hidden></div>
+            <p class="err" role="alert"></p>
+          </form>
+          <p class="hint">Times are each player's own time zone and arrive within about 10 minutes of the hour. "With daily brief"
+            replaces that day's brief for those players (if their brief already went out, it's sent at the next hourly run).
+            <b>Send immediately</b> ignores Day and Time. Roles are worked out when it's sent. Only players with <b>Alerts</b> on receive it.</p>
+          <div class="notice-list">
+            <div class="mini dim notice-list-head">Upcoming · ${list.length}</div>
+            ${list.length ? list.map((n) => {
+              const sent = Object.keys(n.sent || {}).length;
+              return `<div class="notice-item">
+                <div class="notice-meta"><b>${n.asap ? "Now" : dayLabel(n.date)}</b><span>${n.asap ? "Sent immediately" : n.hour == null ? "With daily brief" : hourLabel(n.hour)}</span><span>${esc(audLabel(n.aud))}</span>${sent ? `<span class="badge">Sent · ${sent}</span>` : n.asap ? `<span class="badge badge-audit">Waiting for the job</span>` : ""}</div>
+                ${n.title ? `<div class="notice-title">${markTags(n.title)}</div>` : ""}
+                <div class="notice-body">${markTags(n.body)}</div>
+                <button type="button" class="btn btn-sm btn-ghost notice-del" data-act="notice-del" data-id="${esc(n.id)}" aria-label="Delete this notification">Delete</button>
+              </div>`;
+            }).join("") : `<p class="dim">Nothing scheduled.</p>`}
+          </div>
+        </div>`;
+}
+
+// Reads the scheduler form into the stored shape (or an error message). `asap`: Send immediately
+// (today, no hour; the job sends it on its next run).
+function noticeFromForm(f, asap = false) {
+  const aud = f.aud.value;
+  const players = Object.fromEntries([...f.querySelectorAll('input[name="players"]:checked')].map((c) => [c.value, true]));
+  const n = {
+    date: asap ? todayLocal() : f.date.value, body: f.body.value.trim(), title: f.title.value.trim(),
+    aud: aud === "role" ? { type: "role", role: f.role.value } : aud === "players" ? { type: "players", players } : { type: "all" },
+  };
+  if (asap) n.asap = true;
+  else if (f.hour.value !== "") n.hour = +f.hour.value;
+  if (!n.title) delete n.title;
+  const err = !/^\d{4}-\d{2}-\d{2}$/.test(n.date) ? "Pick a day."
+    : n.date < todayLocal() ? "That day has already passed."
+    : !n.body ? "Write a message."
+    : aud === "players" && !Object.keys(players).length ? "Pick at least one player." : "";
+  return { n, err };
+}
+
+// Shows the role / player pickers that apply, the character count, a live preview, and the
+// "Send immediately" confirmation while it's open.
+function noticeSync() {
+  const f = document.getElementById("notice-form");
+  if (!f) return;
+  f.querySelector(".notice-role").hidden = f.aud.value !== "role";
+  f.querySelector(".notice-players").hidden = f.aud.value !== "players";
+  f.querySelector(".notice-count").textContent = `${f.body.value.length}/240`;
+  const box = f.querySelector(".notice-preview");
+  const state = briefState(S.game);
+  const { n } = noticeFromForm(f);
+  const ids = playerIds();
+  // Confirmation step for Send immediately.
+  const conf = f.querySelector(".notice-confirm");
+  conf.hidden = !S.noticeConfirm;
+  f.querySelector(".notice-actions").hidden = !!S.noticeConfirm;
+  if (S.noticeConfirm && state) {
+    const reach = ids.filter((id) => noticeIsFor(n, id, state));
+    const withAlerts = S.pushInfo ? reach.filter((id) => pushDevices(id).length) : null;
+    const instant = !!ghConfig().token;
+    conf.innerHTML = `
+      <b>Send this now?</b>
+      <span>To ${esc(audLabel(n.aud))}${withAlerts ? `: ${withAlerts.length ? esc(withAlerts.map((id) => name(id).split(" ")[0]).join(", ")) : "nobody"} ${withAlerts.length === 1 ? "has" : "have"} Alerts on` : ""}.
+        ${instant ? "It should arrive in about a minute." : "Instant delivery isn't set up on this device, so it goes out at the next hourly run."}
+        This can't be unsent.</span>
+      <div class="notice-actions">
+        <button type="button" class="btn btn-ghost" data-act="notice-now-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" data-act="notice-now-go" ${withAlerts && !withAlerts.length ? "disabled" : ""}>Yes, send now</button>
+      </div>`;
+  }
+  if (!state || !n.body) { box.innerHTML = ""; return; }
+  // Preview as the first player it would reach right now.
+  const reader = [S.me, ...ids].find((id) => noticeIsFor(n, id, state));
+  if (!reader) {
+    box.innerHTML = `<span class="dim">${n.aud.type === "players" ? "Pick players to see a preview." : `Right now this wouldn't reach anyone${n.aud.role === "by" ? " (nobody has tagged yet)" : ""}.`}</span>`;
+    return;
+  }
+  const names = Object.fromEntries(ids.map((id) => [id, name(id)]));
+  const msg = buildNotice({ notice: { ...n, id: "preview" }, pid: reader, state, names, date: n.date || todayLocal(), now: now() });
+  box.innerHTML = `<span class="mini dim">Preview for ${esc(name(reader).split(" ")[0])}</span><b>${esc(msg.title)}</b><span>${esc(msg.body)}</span>`;
+}
+
+async function submitNotice(f, asap = false) {
+  const $err = f.querySelector(".err");
+  const { n, err } = noticeFromForm(f, asap);
+  if (err) { $err.textContent = err; S.noticeConfirm = false; noticeSync(); return; }
+  $err.textContent = "";
+  // Clear the text first: saving re-renders the console, which would otherwise put the old text back.
+  const typed = { body: f.body.value, title: f.title.value };
+  f.body.value = ""; f.title.value = "";
+  S.noticeConfirm = false;
+  noticeSync();
+  try {
+    await S.backend.addNotice({ ...n, at: now(), by: S.me });
+  } catch (e) {
+    console.error(e);
+    const g = document.getElementById("notice-form");
+    if (g) { g.body.value = typed.body; g.title.value = typed.title; noticeSync(); g.querySelector(".err").textContent = "Couldn't save it. Check your connection (and that the database rules include notices)."; }
+    return;
+  }
+  if (!asap) { toast(`Scheduled for ${dayLabel(n.date) === "Today" ? "today" : dayLabel(n.date)}.`); return; }
+  const r = DEMO ? { demo: true } : await ghDispatch();
+  toast(r.ok ? "Sending now. It should arrive in about a minute."
+    : r.demo ? "Saved (demo: nothing is actually sent)."
+    : r.skipped ? "Saved. It goes out at the next hourly run."
+    : `Saved, but ${r.error}. It goes out at the next hourly run.`);
+}
+
+function saveGh(f) {
+  const token = f.token.value.trim(), repo = f.repo.value.trim().replace(/^https:\/\/github\.com\//, "").replace(/\/$/, ""), wf = f.wf.value.trim();
+  const $err = f.querySelector(".err");
+  $err.textContent = !token ? "Paste the token." : !/^[\w.-]+\/[\w.-]+$/.test(repo) ? "Repository should look like owner/repo." : !/\.ya?ml$/.test(wf) ? "Workflow file should end in .yml." : "";
+  if ($err.textContent) return;
+  f.token.value = ""; // don't keep it in the form (re-renders copy form fields)
+  store.set(GH_KEY, JSON.stringify({ token, repo, wf }));
+  renderMain();
+  toast("Saved on this device.");
 }
 
 // Checks that a tag history makes sense: times strictly increase, nobody tags themselves,
@@ -2055,6 +2348,7 @@ async function syncPush() {
   try {
     const saved = await S.backend.getPush(S.me, deviceId());
     if (!saved) return;
+    S.backend.savePushInfo?.(S.me, deviceId(), saved); // the admin-visible summary (fills in for older signups)
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
     if (!sub) return;
     const j = sub.toJSON();
@@ -2224,6 +2518,38 @@ document.addEventListener("click", (e) => {
     case "web-mode": S.web.mode = S.web.mode === el.dataset.mode ? null : el.dataset.mode; webApply(); break;
     case "web-reset": S.web = { sel: null, mode: null }; webApply(); break;
     case "map-full": setMapFull(!S.mapFull); break;
+    case "notice-tag": {
+      // Into whichever text field was used last (the message by default), at the cursor.
+      const f = document.getElementById("notice-form");
+      const field = S.noticeField === "title" ? f.title : f.body;
+      const tag = el.dataset.tag, a = field.selectionStart ?? field.value.length, b = field.selectionEnd ?? a;
+      if (field.value.length - (b - a) + tag.length > field.maxLength) break;
+      field.value = field.value.slice(0, a) + tag + field.value.slice(b);
+      field.focus(); field.setSelectionRange(a + tag.length, a + tag.length);
+      noticeSync();
+      break;
+    }
+    case "notice-now": {
+      const f = document.getElementById("notice-form");
+      const { err } = noticeFromForm(f, true);
+      f.querySelector(".err").textContent = err;
+      if (err) break;
+      S.noticeConfirm = true; noticeSync();
+      f.querySelector('[data-act="notice-now-go"]')?.focus();
+      break;
+    }
+    case "notice-now-cancel": S.noticeConfirm = false; noticeSync(); document.querySelector('[data-act="notice-now"]')?.focus(); break;
+    case "notice-now-go": submitNotice(document.getElementById("notice-form"), true); break;
+    case "gh-remove":
+      if (!confirm("Remove the GitHub token from this device? Send immediately will then wait for the next hourly run.")) break;
+      store.set(GH_KEY, null); renderMain(); toast("Token removed from this device.");
+      break;
+    case "notice-del": {
+      const n = S.notices?.[el.dataset.id];
+      if (!n || !confirm(`Delete the notification for ${dayLabel(n.date) === "Today" ? "today" : dayLabel(n.date)}? This can't be undone.`)) break;
+      S.backend.removeNotice(el.dataset.id).then(() => toast("Notification deleted."), () => toast("Couldn't delete it. Check your connection."));
+      break;
+    }
     case "hero": if (el.classList.contains("compact")) window.scrollTo({ top: 0, behavior: "smooth" }); break;
     case "fit-map": mapSetActive(true); clearTimeout(S.fitTimer); Object.values(S.markers).forEach((x) => x.closeTooltip()); fitMap(); break;
     case "loc-focus": focusPlayer(el.dataset.id); break;
@@ -2284,6 +2610,8 @@ document.addEventListener("submit", (e) => {
   if (e.target.id === "reset-form") { e.preventDefault(); adminReset(e.target); }
   if (e.target.id === "log-form") { e.preventDefault(); submitLog(e.target); }
   if (e.target.id === "start-form") { e.preventDefault(); submitStart(e.target); }
+  if (e.target.id === "notice-form") { e.preventDefault(); submitNotice(e.target); }
+  if (e.target.id === "gh-form") { e.preventDefault(); saveGh(e.target); }
 });
 document.addEventListener("keydown", (e) => {
   // Escape leaves the full screen map first.
@@ -2307,6 +2635,8 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && (S.confirm || S.pwModal || S.locModal || S.alertModal)) { S.confirm = null; S.pwModal = false; S.locModal = false; S.alertModal = false; renderModal(); }
 });
+document.addEventListener("input", (e) => { if (e.target.closest?.("#notice-form")) { S.noticeConfirm = false; noticeSync(); } });
+document.addEventListener("focusin", (e) => { if (e.target.closest?.("#notice-form") && (e.target.name === "title" || e.target.name === "body")) S.noticeField = e.target.name; });
 // Changing the delivery time saves right away when the brief is already on.
 document.addEventListener("change", (e) => {
   if (e.target.id !== "brief-hour") return;
