@@ -79,7 +79,7 @@ const WATCH = {
     "Check your six. {it} could be anywhere.",
     "{it} is IT. Trust no one who waves at you.",
     "Today's survival tip: never let {it} get within arm's reach.",
-    "Reminder: {it} is still IT after {dur}. They're getting desperate.",
+    "Reminder: {it} is still IT after {dur}. He's getting desperate.",
     "🏃 Keep moving, agent. {it} is hunting.",
     "If {it} suddenly wants to hang out, it's a trap.",
     "{it} is IT. Plan your exits accordingly.",
@@ -88,7 +88,7 @@ const WATCH = {
     "🔍 Intel says {it} is going after {rand}. Or you. Probably you.",
     "Watch the doors today. {it} is IT.",
     "Friendly reminder: {it} is not your friend today.",
-    "{it} has had {dur} to plan. Assume they have a plan.",
+    "{it} has had {dur} to think about this. Assume he has a plan.",
     "👤 Low profile today, {you}. {it} is IT.",
     "The safest place is wherever {it} isn't.",
     "Every hour {it} stays IT helps your leaderboard spot. Keep dodging.",
@@ -104,7 +104,7 @@ const WATCH = {
   // IT changed hands within the last 24 hours.
   fresh: [
     "Breaking: {by} tagged {it}. New hunter on the loose.",
-    "{it} just became IT. They're motivated. Be careful.",
+    "{it} just became IT. He's motivated. Be careful.",
     "New IT alert: {it}. Fresh hunters are the most dangerous.",
     "{by} passed it to {it}. Everyone else: stay alert.",
   ],
@@ -112,14 +112,14 @@ const WATCH = {
   long: [
     "{it} has been IT for {dur}. Desperation makes people bold. Stay alert.",
     "Day {day} of {it} being IT. Don't be the one who ends the streak.",
-    "{it} has been IT for {dur}. Someone check on them. From a distance.",
+    "{it} has been IT for {dur}. Someone check on him. From a distance.",
     "Day {day}. {it} is running out of patience, and you're running out of luck.",
     "You won't be the reason {it}'s {day}-day streak comes to an end. Right? Right?!",
     "Every day that passes gives {it} more time to plan his attack. Stay ready.",
   ],
   // The reader made the most recent tag (in the last 3 days).
   yours: [
-    "You tagged {it} {dur} ago. They haven't forgotten.",
+    "You tagged {it} {dur} ago. He hasn't forgotten.",
     "{it} owes you one, and not in a good way. Watch out.",
     "Revenge is on {it}'s mind. You know why.",
   ],
